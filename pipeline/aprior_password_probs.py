@@ -1,0 +1,207 @@
+from pipeline.keyboard_layout import Layout, QwertyKeyboardLayout, QwertyShiftKeyboardLayout, NumbersSymbolsKeyboardLayout, SymbolsShiftKeyboardLayout
+import pickle
+import os
+import time
+
+
+QWERTY_LAYOUT = QwertyKeyboardLayout()
+QWERTY_SHIFT_LAYOUT = QwertyShiftKeyboardLayout()
+NUMBERS_SYMBOL_LAYOUT = NumbersSymbolsKeyboardLayout()
+SYMBOLS_SHIFT_LAYOUT = SymbolsShiftKeyboardLayout()
+KEYS_QWERTY = set(QWERTY_LAYOUT.get_keys())
+KEYS_QWERTY_SHIFT = set(QWERTY_SHIFT_LAYOUT.get_keys())
+KEYS_NUMBERS_SYMBOL = set(NUMBERS_SYMBOL_LAYOUT.get_keys())
+KEYS_SYMBOLS_SHIFT = set(SYMBOLS_SHIFT_LAYOUT.get_keys())
+ALL_KEYBOARD_KEYS = (KEYS_QWERTY | KEYS_QWERTY_SHIFT | KEYS_NUMBERS_SYMBOL | KEYS_SYMBOLS_SHIFT)
+ALL_TOKENS = sorted(list(ALL_KEYBOARD_KEYS))
+TOKEN_TO_IDX = {token: i for i, token in enumerate(ALL_TOKENS)}
+IDX_TO_TOKEN = {i: token for token, i in TOKEN_TO_IDX.items()}
+NUM_TOKENS = len(ALL_TOKENS)
+
+
+def get_char_layout(char):
+    """Helper to find which layout a char belongs to strictly."""
+    # Note: Priorities matter here.
+    layout = Layout.QWERTY
+    if char in KEYS_QWERTY:
+        layout = Layout.QWERTY
+    elif char in KEYS_QWERTY_SHIFT:
+        layout = Layout.QWERTY_SHIFT
+    elif char in KEYS_NUMBERS_SYMBOL:
+        layout = Layout.NUMBERS_SYMBOLS
+    elif char in KEYS_SYMBOLS_SHIFT:
+        layout = Layout.SYMBOLS_SHIFT
+    return layout
+
+
+def convert_password_to_typed_password(password: str) -> list:
+    typed_password = []
+    current_layout = Layout.QWERTY
+    for key in password:
+
+        # 1. Check if character exists in current layout
+        in_current = False
+        if current_layout == Layout.QWERTY and key in KEYS_QWERTY:
+            in_current = True
+        elif current_layout == Layout.QWERTY_SHIFT and key in KEYS_QWERTY_SHIFT:
+            in_current = True
+        elif current_layout == Layout.NUMBERS_SYMBOLS and key in KEYS_NUMBERS_SYMBOL:
+            in_current = True
+        elif current_layout == Layout.SYMBOLS_SHIFT and key in KEYS_SYMBOLS_SHIFT:
+            in_current = True
+
+        if in_current:
+            typed_password.append(key)
+            # Special Case: Shift usually resets after one char (unless caps lock, assuming single press here)
+            if current_layout == Layout.QWERTY_SHIFT:
+                current_layout = Layout.QWERTY
+            continue
+
+        # 2. If not in current, determine target layout and switch
+        target_layout = get_char_layout(key)
+
+        if current_layout == Layout.QWERTY:
+            if target_layout == Layout.QWERTY_SHIFT:
+                typed_password.extend(["SHIFT", key])
+                # Shift creates momentary latch, resets to Qwerty
+                current_layout = Layout.QWERTY
+            elif target_layout == Layout.NUMBERS_SYMBOLS:
+                typed_password.extend(["?123", key])
+                current_layout = Layout.NUMBERS_SYMBOLS
+            elif target_layout == Layout.SYMBOLS_SHIFT:
+                # Qwerty -> Numbers -> Shift -> Symbols
+                typed_password.extend(["?123", "SHIFT", key])
+                current_layout = Layout.SYMBOLS_SHIFT
+
+        elif current_layout == Layout.NUMBERS_SYMBOLS:
+            if target_layout == Layout.QWERTY:
+                typed_password.extend(["?123", key])  # Hit ?123 to go back
+                current_layout = Layout.QWERTY
+            elif target_layout == Layout.QWERTY_SHIFT:
+                typed_password.extend(["?123", "SHIFT", key])
+                current_layout = Layout.QWERTY  # Shift resets
+            elif target_layout == Layout.SYMBOLS_SHIFT:
+                typed_password.extend(["SHIFT", key])
+                current_layout = Layout.SYMBOLS_SHIFT
+
+        elif current_layout == Layout.SYMBOLS_SHIFT:
+            if target_layout == Layout.QWERTY:
+                typed_password.extend(["?123", key])  # Often returns to ABC
+                current_layout = Layout.QWERTY
+            elif target_layout == Layout.QWERTY_SHIFT:
+                typed_password.extend(["?123", "SHIFT", key])
+                current_layout = Layout.QWERTY
+            elif target_layout == Layout.NUMBERS_SYMBOLS:
+                typed_password.extend(["SHIFT", key])  # Shift toggles back to Numbers
+                current_layout = Layout.NUMBERS_SYMBOLS
+
+    return typed_password
+
+
+def initialize_keys_dictionary():
+    keyboard_dict = {ch: 0 for ch in ALL_KEYBOARD_KEYS}
+    return keyboard_dict
+
+
+class PasswordProbDistribution:
+    def __init__(self, pass_len: int):
+        self.pass_len = pass_len
+        self.password_counter = 0
+        self.password_keys_dicts = [initialize_keys_dictionary() for _ in range(pass_len)]
+
+
+def generate_aprior_probs(corpus_path, aprior_dir_path):
+    os.makedirs(aprior_dir_path, exist_ok=True)
+    aprior_probs = {}
+    with open(corpus_path, 'r', encoding='latin-1') as file:
+        line_idx = 1
+        t0 = time.time()
+        for line in file:
+            password = line.rstrip('\n')#line.strip().split()[1] #line.rstrip('\n')
+            typed_password = convert_password_to_typed_password(password)
+            password_len = len(typed_password)
+            if password_len not in aprior_probs:
+                aprior_probs[password_len] = PasswordProbDistribution(password_len)
+            for i, key in enumerate(typed_password):
+                if key in ALL_KEYBOARD_KEYS:
+                    aprior_probs[password_len].password_keys_dicts[i][key] += 1
+            aprior_probs[password_len].password_counter += 1
+            line_idx += 1
+            if line_idx % 1000000 == 0:
+                t1 = time.time()
+                print(f"Processed {line_idx} lines took: {t1-t0:.4f} seconds")
+                t0 = t1
+
+    for password_len in aprior_probs:
+        for i in range(password_len):
+            for key in ALL_KEYBOARD_KEYS:
+                aprior_probs[password_len].password_keys_dicts[i][key] /= aprior_probs[password_len].password_counter
+
+    with open(f"{aprior_dir_path}/aprior_probs_data_weakpass_4.pkl", "wb") as f:
+        pickle.dump(aprior_probs, f)
+    #with open(f"{aprior_dir_path}/aprior_probs_data_weakpass_4_samsung.pkl", "wb") as f:
+    #    pickle.dump(aprior_probs, f)
+
+
+def load_aprior_probs_dist(aprior_path):
+    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_jason.pkl", "rb") as f:
+    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_weakpass_4.pkl", "rb") as f:
+    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_weakpass_4_samsung.pkl", "rb") as f:
+    with open(aprior_path, "rb") as f:
+        aprior_probs_dist = pickle.load(f)
+    return aprior_probs_dist
+
+
+def initialize_keyboard_layouts(keyboard_type):
+    if keyboard_type == "gboard":
+        use_gboard = True
+        use_apple = False
+        use_samsung = False
+    elif keyboard_type == "apple":
+        use_gboard = False
+        use_apple = True
+        use_samsung = False
+    elif keyboard_type == "samsung":
+        use_gboard = False
+        use_apple = False
+        use_samsung = True
+    else:
+        use_gboard = True
+        use_apple = True
+        use_samsung = True
+
+    global QWERTY_LAYOUT
+    global QWERTY_SHIFT_LAYOUT
+    global NUMBERS_SYMBOL_LAYOUT
+    global SYMBOLS_SHIFT_LAYOUT
+    global KEYS_QWERTY
+    global KEYS_QWERTY_SHIFT
+    global KEYS_NUMBERS_SYMBOL
+    global KEYS_SYMBOLS_SHIFT
+    global ALL_KEYBOARD_KEYS
+    global ALL_TOKENS
+    global TOKEN_TO_IDX
+    global IDX_TO_TOKEN
+    global NUM_TOKENS
+
+    QWERTY_LAYOUT = QwertyKeyboardLayout(use_gboard, use_apple, use_samsung)
+    QWERTY_SHIFT_LAYOUT = QwertyShiftKeyboardLayout(use_gboard, use_apple, use_samsung)
+    NUMBERS_SYMBOL_LAYOUT = NumbersSymbolsKeyboardLayout(use_gboard, use_apple, use_samsung)
+    SYMBOLS_SHIFT_LAYOUT = SymbolsShiftKeyboardLayout(use_gboard, use_apple, use_samsung)
+    KEYS_QWERTY = set(QWERTY_LAYOUT.get_keys())
+    KEYS_QWERTY_SHIFT = set(QWERTY_SHIFT_LAYOUT.get_keys())
+    KEYS_NUMBERS_SYMBOL = set(NUMBERS_SYMBOL_LAYOUT.get_keys())
+    KEYS_SYMBOLS_SHIFT = set(SYMBOLS_SHIFT_LAYOUT.get_keys())
+    ALL_KEYBOARD_KEYS = (KEYS_QWERTY | KEYS_QWERTY_SHIFT | KEYS_NUMBERS_SYMBOL | KEYS_SYMBOLS_SHIFT)
+    ALL_TOKENS = sorted(list(ALL_KEYBOARD_KEYS))
+    TOKEN_TO_IDX = {token: i for i, token in enumerate(ALL_TOKENS)}
+    IDX_TO_TOKEN = {i: token for token, i in TOKEN_TO_IDX.items()}
+    NUM_TOKENS = len(ALL_TOKENS)
+
+    return TOKEN_TO_IDX, NUM_TOKENS
+
+
+if __name__ == '__main__':
+    #generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/passwords_datasets/most_common_passwortds.txt", "../utils/a_prior_probs")
+    #generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/Jason/xlTraining.txt", "../utils/a_prior_probs")
+    generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/weakpass_4.txt", "../utils/a_prior_probs")
