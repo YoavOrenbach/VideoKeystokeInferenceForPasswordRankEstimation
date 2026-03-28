@@ -116,8 +116,11 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     os.makedirs(output_dir, exist_ok=True)
 
     # 2. Compute PESrank probability and rank
-    pesrankprob = PESrank.get_pesrank_prob(password, pesrank_path)
-    pesrank = PESrank.get_esrank(P=None, password_len=len(password), password_probs=pesrankprob, gamma=gamma, b=b, use_config=True)
+    if pesrank_path:
+        pesrankprob = PESrank.get_pesrank_prob(password, pesrank_path)
+        pesrank = PESrank.get_esrank(P=None, password_len=len(password), password_probs=pesrankprob, gamma=gamma, b=b, use_config=True)
+    else:
+        pesrank = MAX_RANK
 
     # 3. Load A-prior probability distribution and check typed password is valid
     aprior_probs_dist = load_aprior_probs_dist(aprior_path)
