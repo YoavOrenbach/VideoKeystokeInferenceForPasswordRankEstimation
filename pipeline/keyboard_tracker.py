@@ -1,3 +1,14 @@
+"""
+keyboard_tracker.py
+-------------------
+Tracks the smartphone screen through a video using SAM3 semantic segmentation.
+
+Detects and segments the phone screen in each frame, extracts the four corner
+points of the screen region, and saves them for use by downstream pipeline
+stages. Corners are smoothed temporally and interpolated for frames skipped
+by vid_stride.
+"""
+
 import torch
 import os
 import cv2
@@ -479,7 +490,21 @@ def load_corners_numpy(data_path):
 
 
 def track_smartphone(video_path, data_path, view="front", distance="close", use_sam3=True, sam3_model_path="sam3.pt"):
+    """
+    Run smartphone corner tracking on a video and save results.
 
+    Initializes SmartphoneTrackerSAM3, runs it over the full video with text
+    prompt "cell phone", converts results to a numpy corners array, and saves
+    the array to <data_path>/smartphone_tracking/corners_tracking.npz.
+
+    Args:
+        video_path: Path to the input video file.
+        data_path: Root directory for this video's output data.
+        view: Camera orientation — "front", "side", or "angle".
+        distance: Approximate distance of the camera — "close", "far", or "very far".
+        use_sam3: If True, use SAM3 text-prompt tracking (must be True for pipeline use).
+        sam3_model_path: Path to the SAM3 model weights file (sam3.pt).
+    """
     # Initialize tracker
     tracker = SmartphoneTrackerSAM3(
         sam3_model=sam3_model_path,  # Make sure this file exists

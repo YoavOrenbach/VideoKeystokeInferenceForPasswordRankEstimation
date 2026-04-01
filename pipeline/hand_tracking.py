@@ -1,8 +1,14 @@
 """
-prepare_labels_and_dataset.py
-----------------------------------
-Creates fingertip pseudo-label dataset using MediaPipe + Optical Flow.
-Outputs YOLOv8-ready dataset folder and homography matrix.
+hand_tracking.py
+----------------
+Collects per-frame fingertip positions using MediaPipe with optical flow fallback.
+
+For each video frame, the MediaPipe Hand Landmarker detects the requested
+fingertip landmarks. When detection fails, Lucas-Kanade optical flow propagates
+the last known positions for up to MAX_OPTICAL_FLOW_FRAMES frames. When two
+hands are close together (overlapping), only the higher-confidence detection
+is kept. Results are saved as a per-frame dict of (x, y) coordinates and used
+as a backbone for the SAM3 finger segmentation stage.
 """
 
 import cv2
@@ -35,7 +41,14 @@ MAX_OPTICAL_FLOW_FRAMES = 100  # Max frames to track without MediaPipe detection
 OVERLAP_THRESHOLD = 25.0  # Pixels - if hands closer than this, they're overlapping
 # ============================
 class HandTracker:
-    """Tracks individual hand with optical flow fallback."""
+    """
+    Tracks a single hand across video frames.
+
+    Maintains the last detected fingertip positions and a grayscale frame
+    reference for optical flow. On frames where MediaPipe fails, Lucas-Kanade
+    optical flow predicts the new positions. After processing the full video,
+    call fill_none_values() to interpolate any remaining gaps.
+    """
 
     def __init__(self, tracker_id, num_fingers):
         self.tracker_id = tracker_id  # 0 or 1
@@ -307,6 +320,15 @@ def match_detections_to_trackers(mediapipe_hands, trackers):
 
 
 def get_desired_landmarks(fingertips):
+    """
+    Convert finger name strings to MediaPipe HandLandmark indices.
+
+    Args:
+        fingertips: List of finger name strings, e.g. ["thumb", "index"].
+
+    Returns:
+        List of mp.solutions.hands.HandLandmark enum values.
+    """
     landmarks = []
     for fingertip in fingertips:
         if fingertip in LANDMARKS_MAP:
@@ -315,6 +337,27 @@ def get_desired_landmarks(fingertips):
 
 
 def collect_finger_data(video_path, data_path, fingertips, num_hands, mediapipe_model_path="hand_landmarker.task"):
+    """
+    Run MediaPipe hand tracking on a video and save per-frame fingertip positions.
+
+    Processes the video frame by frame using MediaPipe HandLandmarker in VIDEO
+    mode. Each detected hand is matched to a persistent HandTracker by proximity
+    (greedy nearest-neighbour). When detection fails, optical flow bridges the
+    gap up to MAX_OPTICAL_FLOW_FRAMES frames. Overlapping hands (closer than
+    OVERLAP_THRESHOLD pixels) are deduplicated by keeping the higher-confidence
+    detection.
+
+    Results are saved to <data_path>/finger_data/mediapipe_points_by_frame.pkl
+    as a dict mapping frame_index → list of (x, y) coordinates (one per tracked
+    fingertip, ordered by tracker slot).
+
+    Args:
+        video_path: Path to the input video file.
+        data_path: Root directory for this video's output data.
+        fingertips: List of finger names to track, e.g. ["thumb"].
+        num_hands: Number of hands expected in the video (typically 1 or 2).
+        mediapipe_model_path: Path to the MediaPipe hand_landmarker.task model file.
+    """
     # Open video
     cap = cv2.VideoCapture(video_path)
     ret, first_frame = cap.read()

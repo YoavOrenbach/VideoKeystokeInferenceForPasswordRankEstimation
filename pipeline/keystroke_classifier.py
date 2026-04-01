@@ -25,6 +25,18 @@ CKPT_DIR = "checkpoints"
 
 
 class KeystrokeVideoDataset(Dataset):
+    """
+    Video clip dataset for keystroke classification.
+
+    Each sample is a (CLIP_LEN, CROP_SIZE, CROP_SIZE) video clip centred on a
+    fingertip position, labelled 1 (touch) or 0 (no touch).
+
+    Positive samples: frames within TOUCH_RADIUS of a known keystroke peak.
+    Negative samples: frames beyond IGNORE_RADIUS of any peak AND not in the
+      risky_negatives set (high-prominence peaks that may be missed keystrokes).
+
+    In 'inference' mode all frames are included without downsampling.
+    """
     def __init__(self, video_path, typing_finger_data, true_keypress_peaks, all_peak_indices, mode='train'):
         self.mode = mode
         self.samples = []  # List of (finger_idx, center_frame_idx, label)
@@ -143,6 +155,13 @@ class KeystrokeVideoDataset(Dataset):
 
 
 def get_model():
+    """
+    Build and return the R3D-18 keystroke classifier.
+
+    Loads R3D-18 pretrained on Kinetics-400, replaces the final fc layer with
+    a two-layer head (Dropout → Linear(512,256) → ReLU → Dropout → Linear(256,2))
+    for binary keystroke classification. Returns the model on DEVICE.
+    """
     # Load pretrained R3D-18
     weights = R3D_18_Weights.DEFAULT
     model = r3d_18(weights=weights)
@@ -163,6 +182,19 @@ def get_model():
 
 
 def train_single_model(video_path, data_path, typing_data, peaks, peak_indices):
+    """
+    Train a single R3D-18 classifier and save its checkpoint.
+
+    Args:
+        video_path: Path to the input video.
+        data_path: Root directory; checkpoint saved to <data_path>/checkpoints/.
+        typing_data: np.ndarray (num_fingers, num_frames, 2) of fingertip positions.
+        peaks: List of (finger_idx, frame_idx) confirmed keystroke events.
+        peak_indices: All candidate peak dicts (used to mark risky negatives).
+
+    Returns:
+        Trained model (on DEVICE, in train state).
+    """
     # Create Dataset
     train_ds = KeystrokeVideoDataset(video_path, typing_data, peaks,peak_indices, mode='train')
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
@@ -203,6 +235,15 @@ def train_single_model(video_path, data_path, typing_data, peaks, peak_indices):
 
 
 def load_trained_model(data_path):
+    """
+    Load a previously saved R3D-18 classifier from disk.
+
+    Args:
+        data_path: Root directory; reads from <data_path>/checkpoints/classifier_ckpt.pth.
+
+    Returns:
+        Model loaded with saved weights, on DEVICE.
+    """
     checkpoints_path = os.path.join(data_path, CKPT_DIR)
     classifier_path = os.path.join(checkpoints_path, CLASSIFIER_CKPT)
     model = get_model()
@@ -211,6 +252,25 @@ def load_trained_model(data_path):
 
 
 def inference_single_model(model, video_path, typing_finger_data, keystroke_finger_data, data_path):
+    """
+    Run inference with a single model and save predicted keystrokes.
+
+    Evaluates the model on all frames, extracts peaks in the per-finger
+    probability signal at eight confidence thresholds (0.2–0.9), and saves
+    a dict {num_touches: [(finger_idx, frame_idx), ...]} to
+    <data_path>/checkpoints/predicted_keystrokes.pkl.
+
+    Args:
+        model: Trained R3D-18 model (eval mode will be set internally).
+        video_path: Path to the input video.
+        typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+        keystroke_finger_data: Original GMM-detected keystrokes (added as a
+            fallback entry if their count is not already in the output dict).
+        data_path: Root directory for this video's output data.
+
+    Returns:
+        Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+    """
     # Create Dataset in 'inference' mode (no downsampling, all frames)
     # We pass empty peaks list because we don't have labels
     ds = KeystrokeVideoDataset(video_path, typing_finger_data, [], [], mode='inference')
@@ -295,6 +355,22 @@ def mixup_criterion(criterion, pred, y_a, y_b, lam):
 
 
 def train_ensemble(video_path, typing_data, peaks, peak_indices):
+    """
+    Train an ensemble of ENSEMBLE_SIZE independent R3D-18 classifiers.
+
+    Each model is trained from scratch on a freshly sampled dataset (providing
+    diversity through stochastic negative sampling). Mixup data augmentation is
+    applied during training.
+
+    Args:
+        video_path: Path to the input video.
+        typing_data: np.ndarray (num_fingers, num_frames, 2) of fingertip positions.
+        peaks: List of (finger_idx, frame_idx) confirmed keystroke events.
+        peak_indices: All candidate peak dicts (used to mark risky negatives).
+
+    Returns:
+        List of trained models (each on DEVICE).
+    """
     ensemble_models = []
 
     print(f"Starting Ensemble Training (N={ENSEMBLE_SIZE})...")
@@ -335,6 +411,25 @@ def train_ensemble(video_path, typing_data, peaks, peak_indices):
 
 
 def inference_ensemble(models, video_path, data_path, typing_data, keystroke_finger_data):
+    """
+    Run inference with the full ensemble by averaging model probabilities.
+
+    Collects per-frame touch probabilities from every model, averages them
+    (smoothing out individual model noise), then detects peaks at eight
+    confidence thresholds. Results are saved to
+    <data_path>/checkpoints/predicted_keystrokes.pkl.
+
+    Args:
+        models: List of trained R3D-18 models.
+        video_path: Path to the input video.
+        data_path: Root directory for this video's output data.
+        typing_data: np.ndarray (num_fingers, num_frames, 2).
+        keystroke_finger_data: Original GMM-detected keystrokes added as a
+            fallback if their count is missing from the output dict.
+
+    Returns:
+        Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+    """
     # Use mode='inference' (no downsampling, all frames)
     # We pass empty lists for peaks/prominences as we don't have labels here
     ds = KeystrokeVideoDataset(video_path, typing_data, [], [], mode='inference')
@@ -420,6 +515,15 @@ def inference_ensemble(models, video_path, data_path, typing_data, keystroke_fin
 
 
 def load_predicted_keystrokes(data_path):
+    """
+    Load previously saved predicted keystroke results.
+
+    Args:
+        data_path: Root directory; reads from <data_path>/checkpoints/predicted_keystrokes.pkl.
+
+    Returns:
+        Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+    """
     output_dir = os.path.join(data_path, CKPT_DIR)
     with open(f"{output_dir}/predicted_keystrokes.pkl", 'rb') as file:
         predicted_keystrokes = pickle.load(file)

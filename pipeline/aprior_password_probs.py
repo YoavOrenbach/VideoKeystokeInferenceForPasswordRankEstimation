@@ -1,3 +1,20 @@
+"""
+aprior_password_probs.py
+------------------------
+Builds and stores a-priori per-position key probability distributions from a
+password corpus.
+
+For each password in the corpus, convert_password_to_typed_password() expands
+the plaintext characters into the actual sequence of key presses needed on a
+physical keyboard (inserting layout-switch tokens such as "?123" and "SHIFT").
+The resulting token sequences are aggregated into per-length, per-position
+frequency tables and normalized to probabilities.
+
+Pre-computed distributions for Gboard and Samsung are included in
+utils/a_prior_probs/. Run this module directly to generate distributions for
+a new corpus or keyboard type.
+"""
+
 from pipeline.keyboard_layout import Layout, QwertyKeyboardLayout, QwertyShiftKeyboardLayout, NumbersSymbolsKeyboardLayout, SymbolsShiftKeyboardLayout
 import pickle
 import os
@@ -100,11 +117,19 @@ def convert_password_to_typed_password(password: str) -> list:
 
 
 def initialize_keys_dictionary():
+    """Return a zero-count dict over all keyboard keys for the current layout."""
     keyboard_dict = {ch: 0 for ch in ALL_KEYBOARD_KEYS}
     return keyboard_dict
 
 
 class PasswordProbDistribution:
+    """
+    Accumulates key-press frequency counts for passwords of a fixed typed length.
+
+    password_keys_dicts is a list of per-position frequency dicts (one per typed
+    token). After corpus processing, each dict is normalized by password_counter
+    to yield per-position probability distributions.
+    """
     def __init__(self, pass_len: int):
         self.pass_len = pass_len
         self.password_counter = 0
@@ -112,6 +137,21 @@ class PasswordProbDistribution:
 
 
 def generate_aprior_probs(corpus_path, aprior_dir_path, aprior_name, keyboard_type):
+    """
+    Generate a-priori probability distributions from a plaintext password corpus.
+
+    Reads the corpus line by line, converts each password to its typed key
+    sequence, and accumulates per-position key frequencies into
+    PasswordProbDistribution objects (one per observed typed-password length).
+    After processing, frequencies are normalized to probabilities and the
+    result is serialized to <aprior_dir_path>/<aprior_name>.
+
+    Args:
+        corpus_path: Path to a plaintext file with one password per line.
+        aprior_dir_path: Directory to write the output .pkl file.
+        aprior_name: Filename for the saved distribution (e.g. "aprior_probs.pkl").
+        keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
+    """
     initialize_keyboard_layouts(keyboard_type)
     os.makedirs(aprior_dir_path, exist_ok=True)
     aprior_probs = {}
@@ -144,12 +184,34 @@ def generate_aprior_probs(corpus_path, aprior_dir_path, aprior_name, keyboard_ty
 
 
 def load_aprior_probs_dist(aprior_path):
+    """
+    Load a pre-computed a-priori probability distribution from disk.
+
+    Args:
+        aprior_path: Path to a .pkl file produced by generate_aprior_probs().
+
+    Returns:
+        Dict {typed_password_length: PasswordProbDistribution}.
+    """
     with open(aprior_path, "rb") as f:
         aprior_probs_dist = pickle.load(f)
     return aprior_probs_dist
 
 
 def initialize_keyboard_layouts(keyboard_type):
+    """
+    Reinitialize all module-level keyboard layout globals for the given type.
+
+    Must be called before any function that depends on ALL_KEYBOARD_KEYS,
+    TOKEN_TO_IDX, or the layout objects (e.g. before generate_aprior_probs
+    or when switching keyboard types at runtime).
+
+    Args:
+        keyboard_type: One of "gboard", "apple", or "samsung".
+
+    Returns:
+        (TOKEN_TO_IDX, NUM_TOKENS) for the selected keyboard type.
+    """
     if keyboard_type == "gboard":
         use_gboard = True
         use_apple = False

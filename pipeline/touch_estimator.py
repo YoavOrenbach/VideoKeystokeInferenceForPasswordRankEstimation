@@ -260,6 +260,26 @@ def find_keypress_peaks(all_finger_data, data_path, view="front"):
 
 
 def estimate_touch_points(video_path, data_path, num_fingers, view="front", use_sam_pts=True):
+    """
+    Detect keystroke events from finger tracking data and save results.
+
+    Loads finger track positions (SAM3 or MediaPipe), interpolates gaps,
+    filters out non-typing fingers via spatial clustering, then detects
+    keystroke peaks using GMM-thresholded prominence and spatial proximity
+    to the screen.
+
+    Saves three files under <data_path>/finger_data/:
+      typing_finger_data.npy       — (num_typing_fingers, num_frames, 2) positions
+      keystroke_finger_data.pkl    — list of (finger_idx, frame_idx) keystroke events
+      all_peak_indices.pkl         — all candidate peaks with prominence scores
+
+    Args:
+        video_path: Path to the input video (used only to resolve data filenames).
+        data_path: Root directory for this video's output data.
+        num_fingers: Total number of tracked fingers (used when use_sam_pts=False).
+        view: Camera orientation — "front", "side", or "angle".
+        use_sam_pts: If True, load SAM3 finger_tracks.pkl; otherwise use MediaPipe data.
+    """
     output_dir = os.path.join(data_path, FINGER_DATA_DIR)
     os.makedirs(output_dir, exist_ok=True)
     if use_sam_pts:
@@ -289,6 +309,17 @@ def estimate_touch_points(video_path, data_path, num_fingers, view="front", use_
 
 
 def load_touch_data(data_path):
+    """
+    Load previously saved touch estimation results.
+
+    Args:
+        data_path: Root directory for this video's output data.
+
+    Returns:
+        typing_finger_data: np.ndarray of shape (num_fingers, num_frames, 2).
+        keystroke_finger_data: List of (finger_idx, frame_idx) tuples.
+        all_peak_indices: List of dicts with 'finger', 'frame', 'prominence' keys.
+    """
     output_dir = os.path.join(data_path, FINGER_DATA_DIR)
     typing_finger_data = np.load(f"{output_dir}/typing_finger_data.npy")
     with open(f"{output_dir}/keystroke_finger_data.pkl", 'rb') as file:

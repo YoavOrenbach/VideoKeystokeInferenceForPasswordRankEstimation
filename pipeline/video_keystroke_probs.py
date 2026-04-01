@@ -18,6 +18,20 @@ SIGMA_Y = 0.5*0.09   # key height (uniform across all keys)
 
 
 class VideoKeystrokeProbs:
+    """
+    Maps fingertip touch positions to per-key probability distributions.
+
+    For each detected keystroke, the screen corners are used to compute a
+    homography that projects the touch point into normalized keyboard space.
+    A Gaussian integral over each key's bounding box (parameterized by SIGMA_X
+    and SIGMA_Y) then gives the probability that the touch corresponded to that
+    key. Probabilities are marginalized over all applicable keyboard layouts
+    (QWERTY, QWERTY+Shift, Numbers/Symbols, Symbols+Shift) and normalized.
+
+    Keyboard area estimation (start_kbd_ratio / end_kbd_ratio) can be set
+    dynamically via set_keybaord_ratios() based on the observed touch positions,
+    or left at the default values from START_RATIO / END_RATIO.
+    """
     def __init__(self, use_gboard=True, use_apple=False, use_samsung=False, start_ratio=None, end_ratio=None):
 
         self.qwerty_layout = QwertyKeyboardLayout(use_gboard, use_apple, use_samsung)
@@ -209,6 +223,22 @@ class VideoKeystrokeProbs:
         return self.keystrokes_pts
 
     def set_keybaord_ratios(self, typing_finger_data, predicted_keystrokes, loaded_corners, view, distance):
+        """
+        Dynamically estimate keyboard position ratios from the observed touch points.
+
+        Computes the relative screen position (0–1) of each predicted keystroke
+        along the phone's long axis, then sets start_kbd_ratio and end_kbd_ratio
+        to the observed max and min with small distance-dependent corrections.
+        This adapts the keyboard region estimate to the specific video without
+        needing a pre-calibrated ratio.
+
+        Args:
+            typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+            predicted_keystrokes: List of (finger_idx, frame_idx) sorted by frame.
+            loaded_corners: np.ndarray (num_frames, 4, 2) of screen corners.
+            view: Camera orientation — "front", "side", or "angle".
+            distance: Camera distance — "close", "far", or "very far".
+        """
         max_ratio, min_ratio = -np.inf, np.inf
         for finger_idx, frame_idx in predicted_keystrokes:
             (x, y) = typing_finger_data[finger_idx][frame_idx]
@@ -248,6 +278,7 @@ class VideoKeystrokeProbs:
 
 
 def y_on_line(x1, y1, x2, y2, x3):
+    """Return the y coordinate on the line through (x1,y1)-(x2,y2) at x=x3."""
     if x2 == x1:
         raise ValueError("Vertical line: y is undefined for a given x")
 
@@ -257,6 +288,7 @@ def y_on_line(x1, y1, x2, y2, x3):
 
 
 def x_on_line(x1, y1, x2, y2, y3):
+    """Return the x coordinate on the line through (x1,y1)-(x2,y2) at y=y3."""
     if y2 == y1:
         raise ValueError("Horizontal line: x is undefined for a given y")
 
@@ -266,6 +298,26 @@ def x_on_line(x1, y1, x2, y2, y3):
 
 
 def process_predicted_keystrokes(data_path, typing_finger_data, all_predicted_keystrokes, view="front", distance="close", post_processing=True):
+    """
+    Post-process predicted keystrokes by detecting and removing backspace presses.
+
+    For each keystroke count variant in all_predicted_keystrokes, computes key
+    probabilities and checks whether the backspace key (⌫) is among the top-5
+    most likely keys for any touch. If backspace is detected, the preceding
+    keystroke is removed and a new entry is added to all_predicted_keystrokes
+    at the corrected length.
+
+    Args:
+        data_path: Root directory for this video's output data.
+        typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+        all_predicted_keystrokes: Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+        view: Camera orientation — "front", "side", or "angle".
+        distance: Camera distance — "close", "far", or "very far".
+        post_processing: If False, returns all_predicted_keystrokes unchanged.
+
+    Returns:
+        Updated all_predicted_keystrokes dict (may contain new backspace-corrected entry).
+    """
     if not post_processing:
         return all_predicted_keystrokes
 
@@ -299,6 +351,23 @@ def process_predicted_keystrokes(data_path, typing_finger_data, all_predicted_ke
 
 
 def create_video_keystroke_probs(data_path, typing_finger_data, predicted_keystrokes, view="front", distance="close", keyboard_type="gboard"):
+    """
+    Compute and save per-keystroke key probability distributions for a given touch sequence.
+
+    Dynamically estimates the keyboard region from the touch points (unless view
+    is "angle"), then maps each touch to a probability distribution over all keys
+    using VideoKeystrokeProbs. Saves results to:
+      <data_path>/video_probs/video_probs_data.json   — list of per-touch prob dicts
+      <data_path>/video_probs/keystrokes_positions.json — normalized touch coordinates
+
+    Args:
+        data_path: Root directory for this video's output data.
+        typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+        predicted_keystrokes: List of (finger_idx, frame_idx) sorted by frame_idx.
+        view: Camera orientation — "front", "side", or "angle".
+        distance: Camera distance — "close", "far", or "very far".
+        keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
+    """
     loaded_corners, loaded_metadata = load_corners_numpy(data_path)
 
     if keyboard_type == "gboard":
@@ -350,6 +419,15 @@ def create_video_keystroke_probs(data_path, typing_finger_data, predicted_keystr
 
 
 def load_video_probs(data_path):
+    """
+    Load previously saved video keystroke probability distributions.
+
+    Args:
+        data_path: Root directory for this video's output data.
+
+    Returns:
+        List of per-keystroke dicts mapping key labels to probabilities.
+    """
     output_dir = os.path.join(data_path, VIDEO_PROBS_DIR)
     with open(f"{output_dir}/video_probs_data.json", "r") as f:
         video_probs = json.load(f)

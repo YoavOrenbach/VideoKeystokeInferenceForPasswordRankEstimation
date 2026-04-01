@@ -1,7 +1,19 @@
 """
-Direct SAM3 semantic segmentation for fingertip tracking
-Uses semantic prompts ("thumb fingers", "index fingers") for robust tracking
-No MediaPipe needed - cleaner and more accurate!
+finger_tracking.py
+------------------
+Fingertip tracking via SAM3 semantic segmentation, optionally guided by MediaPipe.
+
+For each video frame, SAM3 is run with text prompts (e.g. "thumb fingers") to
+segment the requested finger types. If use_mediapipe_backbone is True (default),
+the extracted touch points are matched to the nearest MediaPipe positions from
+the previous stage, providing temporal consistency. A FingerSlotTracker assigns
+detections to fixed identity slots using ID-loyalty matching (Phase 1) and
+Hungarian-algorithm spatial matching (Phase 2), with optical flow fallback when
+SAM3 loses a finger.
+
+Results are saved to:
+  <data_path>/finger_data/finger_tracks.pkl  — dict {slot_id: [(x,y), ...]}
+  <data_path>/finger_data/finger_tracking.mp4 — visualization video
 """
 
 import cv2
@@ -28,7 +40,13 @@ MAX_OPTICAL_FLOW_FRAMES = 100
 
 
 class FingerTracker:
-    """Tracks individual finger points with optical flow fallback."""
+    """
+    Tracks a single finger with optical flow fallback.
+
+    Stores the last SAM3-predicted point and grayscale frame. When SAM3
+    detection is unavailable, predict_optical_flow() propagates the position
+    using Lucas-Kanade for up to MAX_OPTICAL_FLOW_FRAMES consecutive frames.
+    """
     def __init__(self):
         self.last_sam_points = None
         self.last_gray_frame = None
@@ -71,6 +89,19 @@ class FingerTracker:
 
 
 class FingerSlotTracker:
+    """
+    Maintains consistent finger identity across frames by assigning detections
+    to fixed-index slots.
+
+    Assignment proceeds in four phases each frame:
+      1. ID Loyalty  — slots that previously saw ByteTrack ID X keep it.
+      2. Spatial     — remaining unmatched slots/tracks are paired by Hungarian algorithm.
+      3. New tracks  — leftover tracks fill empty (None) slots in order.
+      4. Optical flow — slots with no match fall back to FingerTracker optical flow.
+
+    After processing the full video, slot histories are available in self.tracks
+    as {slot_idx: [(x, y), ...]}.
+    """
     def __init__(self, num_fingers):
         self.num_fingers = num_fingers
 
@@ -210,6 +241,7 @@ def calculate_mask_iou(mask1: np.ndarray, mask2: np.ndarray) -> float:
 
 
 def boxes_overlap(box1, box2):
+    """Return True if two axis-aligned bounding boxes overlap."""
     x1a, y1a, x2a, y2a = box1
     x1b, y1b, x2b, y2b = box2
 
@@ -372,6 +404,20 @@ def calculate_distance(point1: Tuple[int, int], point2: Tuple[int, int]) -> floa
 
 
 def find_closest_points(frame_points, mediapipe_points):
+    """
+    Match SAM3 touch points to MediaPipe reference points by nearest-neighbour.
+
+    For each MediaPipe reference point, finds the closest unmatched SAM3 track
+    point. Used to anchor SAM3 detections to the MediaPipe backbone positions.
+
+    Args:
+        frame_points: Dict {track_id: (x, y)} of SAM3-detected touch points.
+        mediapipe_points: List of (x, y) reference positions from MediaPipe.
+
+    Returns:
+        List of (x, y, track_id) tuples — one per MediaPipe reference point,
+        in the same order, with the closest SAM3 point assigned to each.
+    """
     closest_tracks = set()
     current_frame_points = []
     for point in mediapipe_points:

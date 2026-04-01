@@ -1,8 +1,20 @@
+"""
+keyboard_layout.py
+------------------
+Defines normalized keyboard layouts for Gboard, Apple, and Samsung keyboards.
+
+Each layout stores key labels, their centers, and their sizes in a coordinate
+system where the full keyboard width is 1.0. The aspect_ratio field defines
+the keyboard height relative to width. These layouts are used by the video
+probability module to map finger touch positions to key probability distributions.
+"""
+
 from abc import ABC, abstractmethod
 import enum
 
 
 class Layout(enum.Enum):
+    """Enum representing the four possible keyboard layout states."""
     QWERTY = 1
     QWERTY_SHIFT = 2
     NUMBERS_SYMBOLS = 3
@@ -10,6 +22,13 @@ class Layout(enum.Enum):
 
 
 class KeyboardLayout(ABC):
+    """
+    Abstract base class for a normalized keyboard layout.
+
+    Subclasses define the concrete key arrangement by calling _add_row()
+    inside define_layout(). All coordinates are normalized: width spans
+    [0, 1] and height is determined by aspect_ratio.
+    """
     def __init__(self, use_gboard=True, use_apple=False, use_samsung=False):
         self.layout_type = None
         self.keys = []
@@ -28,9 +47,11 @@ class KeyboardLayout(ABC):
         pass
 
     def get_keys(self):
+        """Return the ordered list of key labels in this layout."""
         return self.keys
 
     def get_type(self):
+        """Return the Layout enum value for this layout."""
         return self.layout_type
 
     def _add_row(self, keys, row_idx, start_y, start_x, key_width, key_height, row_spacing, special_widths=None):
@@ -62,6 +83,7 @@ class KeyboardLayout(ABC):
 # ==========================================
 
 class QwertyKeyboardLayout(KeyboardLayout):
+    """Standard QWERTY layout (lowercase letters + space + punctuation row)."""
     def define_layout(self):
         self.layout_type = Layout.QWERTY
         self.aspect_ratio = 0.4
@@ -92,6 +114,7 @@ class QwertyKeyboardLayout(KeyboardLayout):
 
 
 class QwertyShiftKeyboardLayout(KeyboardLayout):
+    """QWERTY layout with Shift active (uppercase letters)."""
     def define_layout(self):
         self.layout_type = Layout.QWERTY_SHIFT
         self.aspect_ratio = 0.4
@@ -118,6 +141,7 @@ class QwertyShiftKeyboardLayout(KeyboardLayout):
 
 
 class NumbersSymbolsKeyboardLayout(KeyboardLayout):
+    """Numbers and primary symbols layout (?123 page)."""
     def define_layout(self):
         self.layout_type = Layout.NUMBERS_SYMBOLS
         self.aspect_ratio = 0.4
@@ -146,6 +170,7 @@ class NumbersSymbolsKeyboardLayout(KeyboardLayout):
 
 
 class SymbolsShiftKeyboardLayout(KeyboardLayout):
+    """Secondary symbols layout (Shift page of ?123, e.g. ~`|•√π...)."""
     def define_layout(self):
         self.layout_type = Layout.SYMBOLS_SHIFT
         self.aspect_ratio = 0.4

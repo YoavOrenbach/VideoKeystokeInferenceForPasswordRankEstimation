@@ -1,3 +1,15 @@
+"""
+rank_password.py
+----------------
+Computes password rank estimates by combining video and a-priori probabilities.
+
+Loads the a-priori distribution and the per-keystroke video probabilities,
+constructs probability matrices for the typed password length, and uses the
+ESrank algorithm to estimate how many guesses an attacker would need under
+three probability models: prior-only, video-only, and the Bayesian conflation
+of both. Results are saved to <data_path>/ranks/ranks_map.pkl.
+"""
+
 import pickle
 import os
 import numpy as np
@@ -24,6 +36,17 @@ def dict_to_vector(prob_dict, token_to_idx, num_tokens):
 
 
 def distribution_to_matrix(prob_dist, token_to_idx, num_tokens):
+    """
+    Convert a list of per-position probability dicts to a (L, V) numpy matrix.
+
+    Args:
+        prob_dist: List of L dicts mapping key labels to probabilities.
+        token_to_idx: Dict mapping key label → column index.
+        num_tokens: Total vocabulary size V.
+
+    Returns:
+        np.ndarray of shape (L, V) where L is the password length.
+    """
     num_rows = len(prob_dist)
 
     # Initialize the matrix P
@@ -37,6 +60,18 @@ def distribution_to_matrix(prob_dist, token_to_idx, num_tokens):
 
 
 def norm_and_sort_matrix(prob_matrix):
+    """
+    Row-normalize a probability matrix and sort each row in descending order.
+
+    Required by ESrank, which expects rows to be normalized distributions
+    sorted from most probable to least probable.
+
+    Args:
+        prob_matrix: np.ndarray of shape (L, V).
+
+    Returns:
+        Row-normalized, column-sorted np.ndarray of shape (L, V).
+    """
     prob_matrix /= np.sum(prob_matrix, axis=1, keepdims=True)
     prob_matrix = np.sort(prob_matrix, axis=1)[:, ::-1]
 
@@ -45,7 +80,31 @@ def norm_and_sort_matrix(prob_matrix):
 
 def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password, aprior_path, pesrank_path, b, gamma,
                           data_path, view="front", distance="close", keyboard_type="gboard"):
+    """
+    Compute and save prior, video, and conflated password rank estimates.
 
+    Steps:
+      1. Selects the predicted keystroke sequence whose length matches the typed
+         password (accounting for layout-switch keys such as ?123 and SHIFT).
+      2. Computes per-keystroke key probability distributions from the video.
+      3. Loads the a-priori distribution and constructs probability matrices.
+      4. Conflates prior and video matrices by element-wise multiplication.
+      5. Runs ESrank on all three matrices to produce rank estimates.
+      6. Saves results to <data_path>/ranks/ranks_map.pkl.
+
+    Args:
+        typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+        all_predicted_keystrokes: Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+        password: The plaintext password string being evaluated.
+        aprior_path: Path to the pre-computed a-priori distribution .pkl file.
+        pesrank_path: Path to a trained PESrank model (empty string to skip).
+        b: B parameter for the ESrank algorithm.
+        gamma: Gamma parameter for the ESrank algorithm.
+        data_path: Root directory for this video's output data.
+        view: Camera orientation — "front", "side", or "angle".
+        distance: Camera distance — "close", "far", or "very far".
+        keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
+    """
     # 1. Prepare directory to save rank results
     output_dir = os.path.join(data_path, OUT_DIR_PATH)
     os.makedirs(output_dir, exist_ok=True)

@@ -1,3 +1,13 @@
+"""
+run.py
+------
+Orchestrates the full video keystroke inference pipeline.
+
+Calls each stage in sequence: smartphone tracking → hand tracking →
+finger segmentation → touch estimation → keystroke classification →
+post-processing → video probability mapping → password rank computation.
+"""
+
 import os
 from pipeline.keyboard_tracker import track_smartphone
 from pipeline.keystroke_classifier import train_ensemble, inference_ensemble, load_predicted_keystrokes
@@ -11,6 +21,32 @@ from pipeline.video_keystroke_probs import process_predicted_keystrokes
 def run_pipeline(video_path, password, data_dir, num_hands, fingertips, num_fingertips,
                  mediapipe_model_path, sam3_model_path, aprior_path, pesrank_trianed_path, esrank_b, esrank_gamma,
                  distance, view, keyboard_type, post_process, use_sam_pts, use_mediapipe_backbone):
+    """
+    Execute the full video keystroke inference pipeline end-to-end.
+
+    Intermediate results are cached under <data_dir>/<parent_folder>/<video_name>/
+    so individual stages can be re-run without reprocessing earlier ones.
+
+    Args:
+        video_path: Path to the input video file.
+        password: Plaintext password typed in the video (used for rank evaluation).
+        data_dir: Root output directory for all intermediate and final results.
+        num_hands: Number of hands visible in the video (1 or 2).
+        fingertips: List of finger names to track, e.g. ["thumb"].
+        num_fingertips: Total number of fingertips (num_hands * len(fingertips)).
+        mediapipe_model_path: Path to the MediaPipe hand_landmarker.task file.
+        sam3_model_path: Path to the SAM3 model weights file (sam3.pt).
+        aprior_path: Path to the pre-computed a-priori distribution .pkl file.
+        pesrank_trianed_path: Path to a trained PESrank model (empty string to skip).
+        esrank_b: B parameter for the ESrank algorithm.
+        esrank_gamma: Gamma parameter for the ESrank algorithm.
+        distance: Camera distance — "close", "far", or "very far".
+        view: Camera orientation — "front", "side", or "angle".
+        keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
+        post_process: If True, apply backspace post-processing to predicted keystrokes.
+        use_sam_pts: If True, use SAM3 finger tracks; otherwise use MediaPipe points.
+        use_mediapipe_backbone: If True, anchor SAM3 detections to MediaPipe positions.
+    """
     video_name = os.path.splitext(os.path.basename(video_path))[0]
     parent_dir_name = os.path.basename(os.path.dirname(video_path))
     data_path = os.path.join(data_dir, parent_dir_name, video_name)
