@@ -268,26 +268,6 @@ def select_top_non_overlapping_masks(masks: np.ndarray,bboxes: np.ndarray, confi
     return selected, selected_confidences
 
 
-def merge_masks(masks, bboxes, selected_indices):
-    masks_len = len(masks)
-    if masks_len == 0:
-        return masks
-
-    masks_map = {idx: masks[idx] for idx in selected_indices}
-
-    for i in range(masks_len):
-        if i not in selected_indices:
-            for idx in selected_indices:
-                mask_overlap = calculate_mask_iou(masks[i], masks[idx]) > IOU_THL
-                bbox_overlap = boxes_overlap(bboxes[i], bboxes[idx])
-
-                if mask_overlap or bbox_overlap:
-                    masks_map[idx] = masks[idx] | masks[i]
-
-    merged_masks = list(masks_map.values())
-    return merged_masks
-
-
 def extract_touch_point(mask: np.ndarray) -> Optional[Tuple[int, int]]:
     """
     Extract touch point (max Y value) from mask
@@ -386,92 +366,6 @@ def extract_closest_point_to_screen(mask: np.ndarray,
     return touch_x, touch_y
 
 
-def extract_touch_point_parabola(mask: np.ndarray,search_radius: int = 15) -> Optional[Tuple[float, float]]:
-    """
-    Extracts sub-pixel touch point by fitting a parabola to the fingertip contour.
-
-    Args:
-        mask: Binary mask (uint8) where finger is non-zero.
-        search_radius: How many pixels along the contour to use for fitting.
-                       10-20 is usually good for fingertips.
-
-    Returns:
-        (x, y) tuple with sub-pixel float precision, or (None, None) if failed.
-    """
-    if mask is None or not np.any(mask):
-        return None, None
-
-    # 1. Get the contour of the mask
-    # RETR_EXTERNAL ensures we just get the outer boundary
-    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-
-    if not contours:
-        return None, None
-
-    # Assume the largest contour is the finger (handles minor noise blobs)
-    c = max(contours, key=cv2.contourArea)
-    points = c.squeeze()  # Shape (N, 2)
-
-    if len(points.shape) < 2 or len(points) < 5:
-        return None, None
-
-    # 2. Find the rough tip (pixel with max Y)
-    # Note: In image coords, higher Y is lower on the screen (the tip)
-    max_y_idx = np.argmax(points[:, 1])
-    rough_tip = points[max_y_idx]
-
-    # 3. Gather neighborhood points for the fit
-    # We grab points closer to the tip spatially, or just by index if contour is dense.
-    # Using index slicing is faster and usually sufficient for continuous contours.
-
-    num_points = len(points)
-    # Indices: [idx - radius, ..., idx, ..., idx + radius] (handling wrap-around)
-    indices = np.arange(max_y_idx - search_radius, max_y_idx + search_radius + 1)
-    indices = indices % num_points  # Wrap around indices
-
-    tip_contour = points[indices]
-
-    # 4. Fit a Parabola: y = ax^2 + bx + c
-    # We want to predict y based on x.
-    x_data = tip_contour[:, 0]
-    y_data = tip_contour[:, 1]
-
-    # Safety check: avoid fitting if x_data has too little variance (vertical line)
-    if np.var(x_data) < 0.5:
-        # Fallback to simple average if the tip is perfectly flat/vertical
-        return float(rough_tip[0]), float(rough_tip[1])
-
-    try:
-        # Fit 2nd degree polynomial
-        poly_coeffs = np.polyfit(x_data, y_data, 2)
-        a, b, c = poly_coeffs
-
-        # 5. Calculate the Vertex
-        # The vertex x-coordinate of a parabola ax^2+bx+c is -b / (2a)
-        # However, we only trust the vertex if 'a' implies a "fingertip" shape (concave down visually)
-        # In image coords (Y down), a fingertip pointing down is a local Maximum in Y.
-        # This implies 'a' should be negative?
-        # Wait: Higher Y is "down". To have a MAX Y, the parabola must open "down" in math terms
-        # (inverted U). So 'a' must be negative.
-
-        if abs(a) < 1e-6:  # Linear/Flat line, no vertex
-            return float(rough_tip[0]), float(rough_tip[1])
-
-        vertex_x = -b / (2 * a)
-        vertex_y = a * (vertex_x ** 2) + b * vertex_x + c
-
-        # 6. Sanity Check
-        # If the fitted vertex is wildly far from our rough tip (e.g., > 10 pixels),
-        # the fit probably exploded due to noise. Revert to rough tip.
-        dist = np.sqrt((vertex_x - rough_tip[0]) ** 2 + (vertex_y - rough_tip[1]) ** 2)
-        if dist > 10.0:
-            return float(rough_tip[0]), float(rough_tip[1])
-
-        return vertex_x, vertex_y
-
-    except np.linalg.LinAlgError:
-        return float(rough_tip[0]), float(rough_tip[1])
-
 def calculate_distance(point1: Tuple[int, int], point2: Tuple[int, int]) -> float:
     """Calculate Euclidean distance between two points"""
     return np.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
@@ -496,31 +390,6 @@ def find_closest_points(frame_points, mediapipe_points):
 
     return current_frame_points
 
-
-def find_closest_points_to_screen(frame_points, screen_frame_corners, num_points):
-    closest_tracks = set()
-    current_frame_points = []
-    top_left, top_right, bottom_right, bottom_left = screen_frame_corners
-    bottom_y = min(bottom_right[1], bottom_left[1])
-    #screen_polygon = np.array(screen_frame_corners, dtype=np.float32)
-    for _ in range(num_points):
-        min_dist = np.inf
-        closest_point = None
-        for track_id in frame_points:
-            if track_id not in closest_tracks:
-                (x, y) = frame_points[track_id]
-                #pt_tuple = (float(x), float(y))
-                #distance = cv2.pointPolygonTest(screen_polygon, pt_tuple, measureDist=True)
-                distance = 0
-                if y < bottom_y:
-                    distance = bottom_y - y
-                if distance < min_dist:
-                    closest_point = (x, y, track_id)
-                    min_dist = distance
-                if closest_point is not None:
-                    current_frame_points.append(closest_point)
-                    closest_tracks.add(closest_point[2])
-    return current_frame_points
 
 def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb', 'index'], num_fingers: int = 2,
                   view="front", distance="close", sam3_model_path="sam3.pt", use_mediapipe_backbone=True ,save_video=True) -> dict[int, List]:
@@ -570,7 +439,6 @@ def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb'
         device="cuda",
         half=True,
         exist_ok=True,
-        #verbose=False,
         save=False,  # Don't save prediction images/videos
         save_txt=False,  # Don't save label files
         save_conf=False,  # Don't save confidence scores
@@ -624,7 +492,6 @@ def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb'
                 frame_points = {}
                 for idx in range(len(masks)):
                     mask = masks[idx].astype(bool)
-                    #touch_point = extract_touch_point(mask)
                     touch_point = extract_closest_point_to_screen(mask, loaded_corners[frame_idx])
                     track_id = int(track_ids[idx])
                     if touch_point != (None, None):
@@ -637,14 +504,9 @@ def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb'
                 bboxes = result.boxes.xyxy.cpu().numpy()
                 selected_indices, selected_confs = select_top_non_overlapping_masks(masks, bboxes, confidences,num_expected)
 
-                # merged_masks = merge_masks(masks, bboxes, selected_indices)
-                # for idx, mask in zip(selected_indices, merged_masks):
-                #     mask = mask.astype(bool)
-
                 # Extract touch points from selected masks
                 for idx, conf in zip(selected_indices, selected_confs):
                     mask = masks[idx].astype(bool)
-                    #touch_point = extract_touch_point(mask)
                     touch_point = extract_closest_point_to_screen(mask, loaded_corners[frame_idx])
                     track_id = int(track_ids[idx])
                     current_frame_points.append((touch_point[0], touch_point[1], track_id))

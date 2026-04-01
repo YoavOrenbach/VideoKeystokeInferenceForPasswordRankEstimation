@@ -43,71 +43,6 @@ def norm_and_sort_matrix(prob_matrix):
     return prob_matrix
 
 
-def get_video_matrix(video_probs, num_tokens):
-    password_len = len(video_probs)
-
-    # Initialize the matrix P
-    video_matrix = np.zeros((password_len, num_tokens), dtype=np.float64)
-
-    for i in range(password_len):
-        for j, key in enumerate(video_probs[i]):
-            video_matrix[i][j] = video_probs[i][key]
-
-    return video_matrix
-
-
-def conflate_distributions(apriori_probs, video_probs, num_tokens, join_probs=False):
-    """
-    Combines a-priori and video probabilities.
-
-    Args:
-        apriori_probs: List of dicts, length = password_length.
-                       [{'a': 0.05...}, {'b': 0.1...}, ...]
-        video_probs:   List of dicts, length = password_length.
-                       [{'a': 0.8...}, {'c': 0.4...}, ...]
-
-    Returns:
-        conflated_matrix: Numpy array of shape (password_length, NUM_TOKENS)
-    """
-    password_len = len(apriori_probs)
-
-    # Ensure inputs match length
-    if len(video_probs) != password_len:
-        raise ValueError(f"Length mismatch: Apriori ({password_len}) vs Video ({len(video_probs)})")
-
-    # Initialize the matrix P
-    conflated_matrix = np.zeros((password_len, num_tokens), dtype=np.float64)
-
-    for i in range(password_len):
-        # 1. Convert disparate dicts to aligned vectors
-        prior_vec = dict_to_vector(apriori_probs[i])
-        video_vec = dict_to_vector(video_probs[i])
-
-        # 2. Conflate: Element-wise Multiplication (P_prior * P_video)
-        # This represents P(key | prior AND video) assuming independence
-        if join_probs:
-            combined_vec = prior_vec + video_vec
-        else:
-            combined_vec = prior_vec * video_vec
-
-        # 3. Normalize (handle divide by zero if both are 0)
-        total_prob = np.sum(combined_vec)
-
-        if total_prob > 0:
-            conflated_matrix[i] = combined_vec / total_prob
-        else:
-            # Fallback: If intersection is 0 (impossible event),
-            # you might revert to the video probability or uniform distribution.
-            # Usually implies a model error.
-            conflated_matrix[i] = np.zeros(num_tokens)
-
-        # Sort every probability distribution:
-        conflated_matrix[i].sort()
-        conflated_matrix[i] = conflated_matrix[i][::-1]
-
-    return conflated_matrix
-
-
 def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password, aprior_path, pesrank_path, b, gamma,
                           data_path, view="front", distance="close", keyboard_type="gboard"):
 
@@ -141,8 +76,6 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     video_probs = load_video_probs(data_path)
 
     # 6. Get video matrix and conflate video with a-prior probabilities
-    # video_matrix = get_video_matrix(video_probs)
-    # conflated_matrix = conflate_distributions(aprior_probs, video_probs)
     video_matrix = distribution_to_matrix(video_probs, token_to_idx, num_tokens)
     aprior_matrix = distribution_to_matrix(aprior_probs, token_to_idx, num_tokens)
     conflated_matrix = aprior_matrix * video_matrix
@@ -153,10 +86,6 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     video_password_prob = 1
     conflated_password_prob = 1
     for i, key in enumerate(typed_password):
-        # aprior_password_prob *= float(aprior_probs[i][key])
-        # video_password_prob *= float(video_probs[i][key])
-        # conflated_password_prob *= float(aprior_probs[i][key]*video_probs[i][key])
-
         token_idx = token_to_idx[key]
         aprior_password_prob *= float(aprior_matrix[i][token_idx])
         video_password_prob *= float(video_matrix[i][token_idx])

@@ -10,7 +10,7 @@ import pandas as pd
 from pipeline.keyboard_tracker import load_corners_numpy
 
 FINGER_DATA_DIR = "finger_data"
-SCREEN_FINGER_EPS = 5
+SCREEN_FINGER_EPS = 25
 PROM_THL = 10
 
 
@@ -211,10 +211,8 @@ def find_keypress_peaks(all_finger_data, data_path, view="front"):
     gmm = GaussianMixture(n_components=2, random_state=0).fit(prom_data.reshape(-1, 1))
     threshold4 = np.mean(gmm.means_)
 
-    # prominence_threshold = min(threshold1, threshold2, threshold3, threshold4)
-    #prominence_threshold = max(threshold1, threshold2, threshold3, threshold4)
     prominence_threshold = threshold4
-    if view != "front" or prominence_threshold > 40: # or prominence_threshold > 40:
+    if view != "front" or prominence_threshold > 40:
         prominence_threshold = PROM_THL
     print(f"statistical threshold: {threshold1:.2f}, otsu threhsold: {threshold2:.2f}, kmeans threshold: {threshold3:.2f}, gmm threshold: {threshold4:}")
     print(f"Final prominence threshold: {prominence_threshold}")
@@ -253,7 +251,7 @@ def find_keypress_peaks(all_finger_data, data_path, view="front"):
                             break
                 if finger_decelerating:
                     break
-            if finger_decelerating:
+            if finger_decelerating and finger_near_screen:
                 keystroke_finger_data.append((finger_idx, frame_idx))
 
     print(f"Done. Filtered {len(all_peak_prominences)} peaks down to {len(keystroke_finger_data)} keystrokes.")
@@ -277,7 +275,6 @@ def estimate_touch_points(video_path, data_path, num_fingers, view="front", use_
 
     interpolated_tracks = interpolate_tracks(finger_tracks)
     filtered_tracks = {tid: pts for tid, pts in interpolated_tracks.items() if pts.count(None) < int(len(pts) / 2)}
-    #all_finger_data = np.array([pts for pts in interpolated_tracks.values()])
     all_finger_data = np.array([pts for pts in filtered_tracks.values()])
     typing_finger_data = find_typing_candidates_spatial(all_finger_data)
     keystroke_finger_data, all_peak_indices = find_keypress_peaks(typing_finger_data, data_path, view)

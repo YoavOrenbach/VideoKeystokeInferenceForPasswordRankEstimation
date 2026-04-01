@@ -32,7 +32,7 @@ MIN_TRACKING_CONFIDENCE = 0.5
 # Optical flow settings
 MAX_OPTICAL_FLOW_FRAMES = 100  # Max frames to track without MediaPipe detection
 # Proximity matching settings
-OVERLAP_THRESHOLD = 25.0#50  # Pixels - if hands closer than this, they're overlapping
+OVERLAP_THRESHOLD = 25.0  # Pixels - if hands closer than this, they're overlapping
 # ============================
 class HandTracker:
     """Tracks individual hand with optical flow fallback."""

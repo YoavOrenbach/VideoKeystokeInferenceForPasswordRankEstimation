@@ -141,43 +141,6 @@ class KeystrokeVideoDataset(Dataset):
 
         return clip, torch.tensor(sample['label'], dtype=torch.long)
 
-    def __getitem_x3d__(self, idx):
-        sample = self.samples[idx]
-        cx, cy = sample['xy']
-
-        # Extract Clip
-        start_f = sample['center_frame'] - (CLIP_LEN // 2)
-        clip = []
-        for i in range(CLIP_LEN):
-            # Handle edge cases for frame index
-            safe_idx = max(0, min(start_f + i, len(self.frames) - 1))
-            img = self.frames[safe_idx]
-            h, w, _ = img.shape
-
-            # Crop
-            x1 = max(int(cx) - CROP_SIZE // 2, 0)
-            y1 = max(int(cy) - CROP_SIZE // 2, 0)
-            x2 = min(int(cx) + CROP_SIZE // 2, w)
-            y2 = min(int(cy) + CROP_SIZE // 2, h)
-
-            # Resize guarantees 224x224 (in case crop was near edge)
-            crop = img[y1:y2, x1:x2]
-            crop = cv2.resize(crop, (CROP_SIZE, CROP_SIZE))
-
-            # Convert BGR -> RGB is done in init, assuming self.frames is RGB
-            # To Tensor (C, H, W)
-            clip.append(torch.from_numpy(crop).permute(2, 0, 1))
-
-        # Stack T, C, H, W -> C, T, H, W
-        final_clip = torch.stack(clip).permute(1, 0, 2, 3).float() / 255.0
-
-        # Norm (X3D / PyTorchVideo constants)
-        mean = torch.tensor([0.45, 0.45, 0.45]).view(3, 1, 1, 1)
-        std = torch.tensor([0.225, 0.225, 0.225]).view(3, 1, 1, 1)
-        final_clip = (final_clip - mean) / std
-
-        return final_clip, torch.tensor(sample['label'], dtype=torch.long)
-
 
 def get_model():
     # Load pretrained R3D-18
@@ -199,38 +162,7 @@ def get_model():
     return model.to(DEVICE)
 
 
-def get_model_x3d(model_name='x3d_m', dropout_rate=0.5):
-    """
-    Loads X3D model from PyTorchVideo Hub and modifies head for binary classification.
-    """
-    # Load pretrained model from Facebook Research Hub
-    # 'x3d_m' is the Medium version (Good balance of speed/accuracy)
-    # 'x3d_s' is smaller/faster, 'x3d_l' is larger/slower
-    model = torch.hub.load('facebookresearch/pytorchvideo', model_name, pretrained=True)
-
-    # X3D Architecture Head Modification
-    # The classification block is usually the last one.
-    # We inspect the model structure: model.blocks[5] is the detection head.
-    # Inside blocks[5], there is a 'proj' layer which is the final Linear.
-
-    # 1. Get input features of the final projection layer
-    # Note: Structure might vary slightly by version, but usually it's blocks[5].proj
-    prev_layer = model.blocks[5].proj
-    in_features = prev_layer.in_features
-
-    # 2. Replace with our binary classifier (2 classes)
-    robust_head = nn.Sequential(
-        nn.Dropout(p=dropout_rate),  # Drop 50% of features to force robustness
-        nn.Linear(in_features, 256),  # Bottleneck layer
-        nn.ReLU(),  # Non-linearity
-        nn.Dropout(p=dropout_rate),  # Second drop
-        nn.Linear(256, 2)  # Final Binary Classification
-    )
-    model.blocks[5].proj = robust_head #nn.Linear(in_features, 2)
-
-    return model.to(DEVICE)
-
-def train_r3d(video_path, data_path, typing_data, peaks, peak_indices):
+def train_single_model(video_path, data_path, typing_data, peaks, peak_indices):
     # Create Dataset
     train_ds = KeystrokeVideoDataset(video_path, typing_data, peaks,peak_indices, mode='train')
     train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
@@ -278,7 +210,7 @@ def load_trained_model(data_path):
     return model
 
 
-def inference_and_nms(model, video_path, typing_finger_data, keystroke_finger_data, data_path):
+def inference_single_model(model, video_path, typing_finger_data, keystroke_finger_data, data_path):
     # Create Dataset in 'inference' mode (no downsampling, all frames)
     # We pass empty peaks list because we don't have labels
     ds = KeystrokeVideoDataset(video_path, typing_finger_data, [], [], mode='inference')
@@ -309,29 +241,6 @@ def inference_and_nms(model, video_path, typing_finger_data, keystroke_finger_da
         if f_idx not in finger_probs: finger_probs[f_idx] = []
         finger_probs[f_idx].append((fr_idx, prob))
 
-    # final_touches = []  # List of (finger_idx, frame_idx)
-    #
-    # # 2. Apply Temporal NMS (Peak Finding) per finger
-    # for f_idx, data in finger_probs.items():
-    #     # Sort by frame index just to be safe
-    #     data.sort(key=lambda x: x[0])
-    #
-    #     frames = np.array([x[0] for x in data])
-    #     probs = np.array([x[1] for x in data])
-    #
-    #     # Scipy find_peaks is perfect for NMS
-    #     # height: minimum probability to consider (e.g., 0.5)
-    #     # distance: minimum frames between peaks (e.g., 5 frames)
-    #     peaks_indices, _ = find_peaks(probs, height=0.8, distance=5)
-    #
-    #     for p_idx in peaks_indices:
-    #         real_frame = frames[p_idx]
-    #         final_touches.append((f_idx, real_frame))
-    #
-    # print(f"original  touch points : {keystroke_finger_data}")
-    # print(f"Predicted touch points : {final_touches}")
-    #
-    # return final_touches
     scores = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
     final_touches = [[] for _ in scores]
 
@@ -339,12 +248,6 @@ def inference_and_nms(model, video_path, typing_finger_data, keystroke_finger_da
         data.sort(key=lambda x: x[0])
         frames = np.array([x[0] for x in data])
         probs = np.array([x[1] for x in data])
-
-        # NMS on the Averaged Signal
-        # You can trust the "height" more now.
-        # A height of 0.5 means "On average, the models are 50% sure".
-        # Usually, for real touches, the ensemble average is > 0.8
-
         for i, score in enumerate(scores):
             peaks_indices, _ = find_peaks(probs, height=score, distance=5)
             for p_idx in peaks_indices:
@@ -371,7 +274,6 @@ def inference_and_nms(model, video_path, typing_finger_data, keystroke_finger_da
     return predicted_keystrokes
 
 
-# --- HELPER: MIXUP FUNCTION ---
 # Implements the Mixup technique described in the paper [cite: 414, 415]
 def mixup_data(x, y, alpha=1.0):
     '''Returns mixed inputs, pairs of targets, and lambda'''
@@ -409,8 +311,6 @@ def train_ensemble(video_path, typing_data, peaks, peak_indices):
         model = get_model()
         optimizer = optim.AdamW(model.parameters(), lr=1e-4, weight_decay=1e-3)
         criterion = nn.CrossEntropyLoss(weight=torch.tensor([1.0, 2.0]).to(DEVICE)) # , label_smoothing=0.1
-        #criterion = nn.CrossEntropyLoss(weight=torch.tensor([1.0, 3.0]).to(DEVICE))  # Weight 3.0 for touches
-        #optimizer = optim.AdamW(model.parameters(), lr=1e-4)
 
         # 3. Train
         model.train()
@@ -425,7 +325,6 @@ def train_ensemble(video_path, typing_data, peaks, peak_indices):
                 # Calculate loss based on the mix
                 loss = mixup_criterion(criterion, outputs, targets_a, targets_b, lam)
 
-                #loss = criterion(model(inputs), labels)
                 loss.backward()
                 optimizer.step()
 
@@ -493,11 +392,6 @@ def inference_ensemble(models, video_path, data_path, typing_data, keystroke_fin
         data.sort(key=lambda x: x[0])
         frames = np.array([x[0] for x in data])
         probs = np.array([x[1] for x in data])
-
-        # NMS on the Averaged Signal
-        # You can trust the "height" more now.
-        # A height of 0.5 means "On average, the models are 50% sure".
-        # Usually, for real touches, the ensemble average is > 0.8
 
         for i, score in enumerate(scores):
             peaks_indices, _ = find_peaks(probs, height=score, distance=5)

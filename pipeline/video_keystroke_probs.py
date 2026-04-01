@@ -57,38 +57,6 @@ class VideoKeystrokeProbs:
         kbd_len_left = top_left[1] - bottom_left[1]
         kbd_len_right = top_right[1] - bottom_right[1]
 
-        # kbd_horiz_len = ((bottom_left[0] - bottom_right[0]) + (top_left[0] - top_right[0])) / 2
-        # horiz_corr = -kbd_horiz_len * HORIZONTAL_RATIO
-        #
-        # kbd_top_left_y = top_left[1] - start_ratio * kbd_len_left
-        # kbd_top_right_y = top_right[1] - start_ratio * kbd_len_right
-        # kbd_top_left = np.array([top_left[0]-horiz_corr, kbd_top_left_y], dtype=np.float32)
-        # kbd_top_right = np.array([top_right[0]+horiz_corr, kbd_top_right_y], dtype=np.float32)
-        # kbd_bottom_left_y = bottom_left[1] - end_ratio * kbd_len_left
-        # kbd_bottom_right_y = bottom_right[1] - end_ratio * kbd_len_right
-        # kbd_bottom_left = np.array([bottom_left[0]-horiz_corr, kbd_bottom_left_y], dtype=np.float32)
-        # kbd_bottom_right = np.array([bottom_right[0]+horiz_corr, kbd_bottom_right_y], dtype=np.float32)
-
-        # -------------------------------------------------------------------------------
-        # kbd_width_bottom = (bottom_left[0] - bottom_right[0])
-        # kbd_width_top = (top_left[0] - top_right[0])
-        #
-        # kbd_top_left_y = top_left[1] - start_ratio * kbd_len_left
-        # kbd_top_right_y = top_right[1] - start_ratio * kbd_len_right
-        # kbd_top_left_x = top_left[0] + kbd_width_top * HORIZONTAL_RATIO
-        # kbd_top_right_x = top_right[0] - kbd_width_top * HORIZONTAL_RATIO
-        # kbd_top_left = np.array([kbd_top_left_x, kbd_top_left_y], dtype=np.float32)
-        # kbd_top_right = np.array([kbd_top_right_x, kbd_top_right_y], dtype=np.float32)
-        #
-        #
-        # kbd_bottom_left_y = bottom_left[1] - end_ratio * kbd_len_left
-        # kbd_bottom_right_y = bottom_right[1] - end_ratio * kbd_len_right
-        # kbd_bottom_left_x = bottom_left[0] + kbd_width_bottom * HORIZONTAL_RATIO
-        # kbd_bottom_right_x = bottom_right[0] - kbd_width_bottom * HORIZONTAL_RATIO
-        # kbd_bottom_left = np.array([kbd_bottom_left_x, kbd_bottom_left_y], dtype=np.float32)
-        # kbd_bottom_right = np.array([kbd_bottom_right_x, kbd_bottom_right_y], dtype=np.float32)
-        # -------------------------------------------------------------------------------
-
         kbd_top_left_y = top_left[1] - start_ratio * kbd_len_left
         kbd_top_right_y = top_right[1] - start_ratio * kbd_len_right
         kbd_bottom_left_y = bottom_left[1] - end_ratio * kbd_len_left
@@ -109,7 +77,6 @@ class VideoKeystrokeProbs:
         kbd_top_right = np.array([kbd_top_right_x, kbd_top_right_y], dtype=np.float32)
         kbd_bottom_left = np.array([kbd_bottom_left_x, kbd_bottom_left_y], dtype=np.float32)
         kbd_bottom_right = np.array([kbd_bottom_right_x, kbd_bottom_right_y], dtype=np.float32)
-        # -------------------------------------------------------------------------------
 
         return np.array([
             kbd_top_left,
@@ -138,15 +105,6 @@ class VideoKeystrokeProbs:
         point_h = np.array([point[0], point[1], 1.0])
         transformed = H @ point_h
         return (transformed[0] / transformed[2], transformed[1] / transformed[2])
-        # pt = np.array([[x, y]], dtype=np.float32)
-        # pt_h = cv2.perspectiveTransform(np.array([pt]), H)[0][0]
-        # return pt_h.tolist()
-
-    def _inverse_transform_point(self, point: Tuple[float, float],
-                                 H: np.ndarray) -> Tuple[float, float]:
-        """Inverse transform point"""
-        H_inv = np.linalg.inv(H)
-        return self._transform_point(point, H_inv)
 
     def _key_probability_integral(
             self,
@@ -189,18 +147,8 @@ class VideoKeystrokeProbs:
         else:
             keyboard_layouts = self.keyboard_layouts
 
-        T = 2 # 2.5
         for keyboard_layout in keyboard_layouts:
             for key, key_center, key_size in zip(keyboard_layout.keys, keyboard_layout.key_centers, keyboard_layout.key_sizes):
-                # dx = (touch_point[0] - key_center[0])
-                # dy = (touch_point[1] - key_center[1])
-                # sigma_x = 0.5 * key_size[0]
-                # sigma_y = 0.5 * key_size[1]
-                # norm_dx = dx / sigma_x
-                # norm_dy = dy / sigma_y
-                # dist_sq = norm_dx ** 2 + norm_dy ** 2
-                # # prob = np.exp(-0.5*dist_sq)
-                # prob = np.exp(-dist_sq / T)
                 prob = self._key_probability_integral(touch_point, key_center, key_size)
 
                 # Handle duplicate keys (average the probability contribution)
@@ -220,187 +168,6 @@ class VideoKeystrokeProbs:
             num_keys = len(probabilities)
             for key in probabilities:
                 probabilities[key] = 1 / num_keys
-
-        return probabilities
-
-    def _compute_key_probabilities2(self, touch_point: Tuple[float, float], touch_number: int, sigma: float):
-        """
-        Computes probabilities using Temperature-Scaled Softmax.
-        """
-        # 1. Gather all candidate keys and their distances
-        probabilities = defaultdict(float)
-
-        # Define active layouts based on touch number (same as before)
-        if touch_number == 1:
-            keyboard_layouts = [self.qwerty_layout]
-        elif touch_number == 2:
-            keyboard_layouts = [self.qwerty_layout, self.qwerty_shift_layout, self.numbers_symbols_layout]
-        else:
-            keyboard_layouts = self.keyboard_layouts
-
-        # 2. Collect distances for all keys in all active layouts
-        T = 2.5
-        for keyboard_layout in keyboard_layouts:
-            for key, key_center, key_size in zip(keyboard_layout.keys, keyboard_layout.key_centers,keyboard_layout.key_sizes):
-                # # Gaussian probability
-                # distance_sq = ((touch_point[0] - key_center[0]) ** 2 + (touch_point[1] - key_center[1]) ** 2)
-                # prob = np.exp(-distance_sq / (2 * sigma ** 2))
-
-                # # Bivariate Gaussian probability
-                # dx = (touch_point[0] - key_center[0])
-                # dy = (touch_point[1] - key_center[1])
-                # sigma_x = 0.5 * key_size[0]
-                # sigma_y = 0.5 * key_size[1]
-                # prob = np.exp(-0.5 * ((dx / sigma_x) ** 2 + (dy / sigma_y) ** 2))
-
-                # # --- ROBUST KERNEL (Cauchy) ---
-                # dx = (touch_point[0] - key_center[0])
-                # dy = (touch_point[1] - key_center[1])
-                # norm_dx = dx / (key_size[0] * 0.5)
-                # norm_dy = dy / (key_size[1] * 0.5)
-                # dist_sq = norm_dx ** 2 + norm_dy ** 2
-                # prob = 1.0 / (1.0 + dist_sq)
-
-                dx = (touch_point[0] - key_center[0])
-                dy = (touch_point[1] - key_center[1])
-                sigma_x = 0.5 * key_size[0]
-                sigma_y = 0.5 * key_size[1]
-                norm_dx = dx / sigma_x
-                norm_dy = dy / sigma_y
-                dist_sq = norm_dx ** 2 + norm_dy ** 2
-                #prob = np.exp(-0.5*dist_sq)
-                prob = np.exp(-dist_sq/T)
-                probabilities[key] += prob
-
-        total_sum = sum(probabilities.values())
-        if total_sum > 0:
-            for key in probabilities:
-                probabilities[key] /= total_sum
-
-        return probabilities
-
-        # sorted_probs = sorted(probabilities.items(), key=lambda x: -x[1])
-        # ranks = {}
-        # beta = 3.5
-        # current_rank = 1
-        # prev_prob = None
-        #
-        # for key, prob in sorted_probs:
-        #     if prev_prob is None or prob < prev_prob:
-        #         # New (lower) probability → new rank
-        #         ranks[key] = current_rank
-        #         current_rank += 1
-        #     else:
-        #         # Same probability → same rank
-        #         ranks[key] = current_rank - 1
-        #
-        #     prev_prob = prob
-        #
-        # # Convert ranks to weights
-        # weights = {k: 1 / (r ** beta) for k, r in ranks.items()}
-        #
-        # # Normalize weights to sum to 1
-        # total = sum(weights.values())
-        # weights = {k: v / total for k, v in weights.items()}
-        # return weights
-
-    def _compute_layout_probabilities(self, key_probs: dict) -> dict:
-        """
-        Marginalize key probabilities up to the layout level.
-        pL = sum of probabilities of all keys belonging to layout L.
-        """
-        layout_probs = {}
-        for keyboard_layout in self.keyboard_layouts:
-            layout_probs[keyboard_layout.layout_type] = sum(
-                key_probs.get(k, 0.0) for k in keyboard_layout.keys
-            )
-
-        total = sum(layout_probs.values())
-        if total > 0:
-            layout_probs = {layout: p / total for layout, p in layout_probs.items()}
-        return layout_probs
-
-    def _modifier_likely_pressed(self, prev_probabilities: dict) -> bool:
-        """
-        Return True if either modifier key ('shift' or '?123') had enough
-        probability mass in keystroke j to suggest a layout switch.
-        We treat both keys as a single "switch keyboard" signal, since they
-        are spatially close and ambiguous from touch data alone.
-        """
-        p_shift = prev_probabilities.get('SHIFT', 0.0)
-        p_layout = prev_probabilities.get('?123', 0.0)
-        return max(p_shift, p_layout) >= 0.5##self.shift_threshold
-
-    def _compute_key_probabilities_new(
-            self,
-            touch_point: Tuple[float, float],
-            touch_number: int,
-            prev_probabilities: dict | None = None,
-            sharpening_factor: float = 2.0,
-    ) -> dict:
-        """
-        Compute a probability distribution over keys by integrating an isotropic
-        Gaussian over each key's bounding box, then sharpen using layout-transition
-        inference from the previous keystroke.
-
-        Args:
-            touch_point:        (x, y) of the current touch.
-            touch_number:       1-indexed position of this keystroke in the password.
-            prev_probabilities: Key→probability dict from keystroke j, used to
-                                sharpen keystroke j+1. Pass None for the first keystroke.
-            sharpening_factor:  Factor f by which unlikely-layout keys are down-weighted.
-        """
-        # ------------------------------------------------------------------ #
-        # 1. Candidate layouts for this keystroke position                     #
-        # ------------------------------------------------------------------ #
-        if touch_number == 1:
-            keyboard_layouts = [self.qwerty_layout]
-        elif touch_number == 2:
-            keyboard_layouts = [self.qwerty_layout, self.qwerty_shift_layout,
-                                self.numbers_symbols_layout]
-        else:
-            keyboard_layouts = self.keyboard_layouts  # All 4 layouts
-
-        # ------------------------------------------------------------------ #
-        # 2. Score each key via the erf-based Gaussian integral                #
-        # ------------------------------------------------------------------ #
-        probabilities = defaultdict(float)
-
-        for keyboard_layout in keyboard_layouts:
-            for key, key_center, key_size in zip(
-                    keyboard_layout.keys, keyboard_layout.key_centers, keyboard_layout.key_sizes
-            ):
-                prob = self._key_probability_integral(touch_point, key_center, key_size)
-                probabilities[key] += prob
-
-        # ------------------------------------------------------------------ #
-        # 3. Layout-aware sharpening based on the previous keystroke           #
-        # ------------------------------------------------------------------ #
-        if prev_probabilities and len(keyboard_layouts) > 1:
-            # Identify which layout keystroke j most likely came from
-            layout_probs = self._compute_layout_probabilities(prev_probabilities)
-            max_layout = max(layout_probs, key=layout_probs.get)
-
-            if self._modifier_likely_pressed(prev_probabilities):
-                # A layout-switch key was likely pressed at j →
-                # we are leaving max_layout, so down-weight it for j+1
-                for keyboard_layout in keyboard_layouts:
-                    if keyboard_layout.layout_type == max_layout:
-                        for key in keyboard_layout.keys:
-                            probabilities[key] /= sharpening_factor
-            else:
-                # No switch detected → layout likely unchanged, down-weight all others
-                for keyboard_layout in keyboard_layouts:
-                    if keyboard_layout.layout_type != max_layout:
-                        for key in keyboard_layout.keys:
-                            probabilities[key] /= sharpening_factor
-
-        # ------------------------------------------------------------------ #
-        # 4. Normalize                                                         #
-        # ------------------------------------------------------------------ #
-        total_sum = sum(probabilities.values())
-        for key in probabilities:
-            probabilities[key] /= total_sum
 
         return probabilities
 
@@ -432,7 +199,6 @@ class VideoKeystrokeProbs:
 
         # Compute probabilities
         probabilities = self._compute_key_probabilities(touch_norm, touch_number, sigma)
-        #probabilities = self._compute_key_probabilities_new(touch_norm, touch_number, prev_probabilities)
 
         # sort probabilities
         sorted_probs = dict(sorted(probabilities.items(), key=lambda x: -x[1]))
@@ -517,8 +283,6 @@ def process_predicted_keystrokes(data_path, typing_finger_data, all_predicted_ke
             (x, y) = typing_finger_data[finger_idx][frame_idx]
             probs = video_keystroke_probs.get_touch_point_key_probs(screen_corners, (x, y), i+1, sigma=0.05)
             touch_number += 1
-            #highest_prob_key = next(iter(probs))
-            #if highest_prob_key == '⌫' and len(valid_keys) > 0:
             highest_prob_keys = list(probs.keys())[:5]
             if '⌫' in highest_prob_keys and len(valid_keys) > 0:
                 add_new_keystrokes = True

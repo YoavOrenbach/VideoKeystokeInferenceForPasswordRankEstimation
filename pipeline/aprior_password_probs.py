@@ -2,6 +2,7 @@ from pipeline.keyboard_layout import Layout, QwertyKeyboardLayout, QwertyShiftKe
 import pickle
 import os
 import time
+import argparse
 
 
 QWERTY_LAYOUT = QwertyKeyboardLayout()
@@ -110,7 +111,7 @@ class PasswordProbDistribution:
         self.password_keys_dicts = [initialize_keys_dictionary() for _ in range(pass_len)]
 
 
-def generate_aprior_probs(corpus_path, aprior_dir_path):
+def generate_aprior_probs(corpus_path, aprior_dir_path, aprior_name):
     os.makedirs(aprior_dir_path, exist_ok=True)
     aprior_probs = {}
     with open(corpus_path, 'r', encoding='latin-1') as file:
@@ -137,16 +138,11 @@ def generate_aprior_probs(corpus_path, aprior_dir_path):
             for key in ALL_KEYBOARD_KEYS:
                 aprior_probs[password_len].password_keys_dicts[i][key] /= aprior_probs[password_len].password_counter
 
-    with open(f"{aprior_dir_path}/aprior_probs_data_weakpass_4.pkl", "wb") as f:
+    with open(f"{aprior_dir_path}/{aprior_name}", "wb") as f:
         pickle.dump(aprior_probs, f)
-    #with open(f"{aprior_dir_path}/aprior_probs_data_weakpass_4_samsung.pkl", "wb") as f:
-    #    pickle.dump(aprior_probs, f)
 
 
 def load_aprior_probs_dist(aprior_path):
-    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_jason.pkl", "rb") as f:
-    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_weakpass_4.pkl", "rb") as f:
-    #with open(f"{APRIOR_DIR_PATH}/aprior_probs_data_weakpass_4_samsung.pkl", "rb") as f:
     with open(aprior_path, "rb") as f:
         aprior_probs_dist = pickle.load(f)
     return aprior_probs_dist
@@ -201,7 +197,14 @@ def initialize_keyboard_layouts(keyboard_type):
     return TOKEN_TO_IDX, NUM_TOKENS
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Generate a-prior typed probability distribution")
+    parser.add_argument("--corpus-path", type=str, default="", help="Path to the password corpus")
+    parser.add_argument("--aprior-dir", type=str, default="../utils/a_prior_probs", help="Directory to save aprior probability distribution")
+    parser.add_argument("--aprior-name", type=str, default="aprior_probs_data_weakpass_4.pkl",help="Name of the aprior probability distribution")
+    return parser.parse_args()
+
+
 if __name__ == '__main__':
-    #generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/passwords_datasets/most_common_passwortds.txt", "../utils/a_prior_probs")
-    #generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/Jason/xlTraining.txt", "../utils/a_prior_probs")
-    generate_aprior_probs("D:/School/TAU_Masters/Thesis/Datasets/weakpass_4.txt", "../utils/a_prior_probs")
+    args = parse_args()
+    generate_aprior_probs(args.corpus_path, args.aprior_dir, args.aprior_name)

@@ -134,9 +134,6 @@ class SmartphoneTrackerSAM3:
         bottom = corners[2:]
         bottom = bottom[bottom[:, 0].argsort()]  # Sort by x
 
-        # Return in order: TL, TR, BR, BL
-        #return np.array([top[0], top[1], bottom[1], bottom[0]])
-
         if self.view == "front":  # Facing the camera
             # For front view the order is inverted, hence:
             min_top = min(top[0][1], top[1][1])
@@ -148,12 +145,6 @@ class SmartphoneTrackerSAM3:
             return np.array([bottom[1], bottom[0], top[0], top[1]])
         elif self.view == "side":  # 90 Degrees from the camera
             # For side view:
-            # min_top = min(bottom[0][0], top[0][0])
-            # min_bottom = min(bottom[1][0], bottom[1][0])
-            # bottom[0][0] = min_top
-            # top[0][0] = min_top
-            # top[1][0] = min_bottom
-            # bottom[1][0] = min_bottom
             return np.array([bottom[0], top[0], top[1], bottom[1]])
         elif self.view == "angle":  # 45 Degrees from the camera
             # For 45 degrees:
