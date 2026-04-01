@@ -18,7 +18,7 @@ def rank_to_bits(rank):
     return math.log2(rank)
 
 
-def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, save_title, legend_loc="upper left", add_time=False, add_title=True, added_idx=0):
+def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, save_title, legend_loc="upper left", add_time=False, add_title=True):
     prior_ranks = []
     video_ranks = []
     conflated_ranks = []
@@ -57,7 +57,8 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
         label="Prior",
         linestyle='--',
         color="green",
-        errorbar=None
+        errorbar=None,
+        linewidth=3.0
     )
 
     # Video and Conflation plot
@@ -66,13 +67,14 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        errorbar=('ci', 95), #errorbar='se',
+                        errorbar=('ci', 95),
                         n_boot=1000,
                         seed=42,
                         capsize=0.15,
                         markers='o',
                         linestyles='--',
-                        errwidth=1.5)
+                        errwidth=1.5,
+                        linewidth=3.0)
 
     max_prior_bits += 2
 
@@ -117,7 +119,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     plt.show()
 
 
-def plot_scenario_strength(all_scenario_videos, scenarios, password, title, parent_dir_name, save_title, color="skyblue", legend_loc="upper left", add_time=False, boxplot=True, add_title=False):
+def plot_scenario_strength(all_scenario_videos, scenarios, password, title, parent_dir_name, save_title, color="skyblue", legend_loc="upper left", add_time=False, boxplot=True, add_title=False, add_xlabel=True):
     data = []
     for scenario, scenario_videos in zip(scenarios, all_scenario_videos):
         for video in scenario_videos:
@@ -154,7 +156,8 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
                             capsize=0.15,
                             markers='o',
                             linestyles='--',
-                            errwidth=1.5)
+                            errwidth=1.5,
+                            linewidth=2.5)
 
     # 3. Formatting
     if add_title:
@@ -167,8 +170,10 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
 
     else:
         ax1.set_ylabel("Password Strength (Bits)", fontsize=14)
-        #ax1.set_xlabel(f"{title}", fontsize=14)
-        ax1.set_xlabel('')
+        if add_xlabel:
+            ax1.set_xlabel(f"{title}", fontsize=14)
+        else:
+            ax1.set_xlabel('')
         ax1.set_ylim(0, 105)
         ax1.legend(loc=legend_loc)
 
@@ -237,7 +242,8 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
         label="Prior rank",
         linestyle='--',
         color="darkorchid",
-        errorbar=None
+        errorbar=None,
+        linewidth=3.0
     )
 
     if ranks_to_show == "all":
@@ -252,13 +258,14 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        errorbar=('ci', 95),  # errorbar='se',
+                        errorbar=('ci', 95),
                         n_boot=1000,
                         seed=42,
                         capsize=0.15,
                         markers='o',
                         linestyles='--',
-                        errwidth=1.5)
+                        errwidth=1.5,
+                        linewidth=3.0)
 
 
     max_prior_bits += 2
@@ -332,8 +339,7 @@ def plot_attack_success_rate():
         data=df,
         x="User",
         y="Accuracy",
-        palette="muted",  # viridis",  # Good for academic papers
-        edgecolor="black",  # Adds definition
+        edgecolor="black",
         capsize=0.05,
         width=0.5
     )
@@ -364,8 +370,7 @@ def plot_attack_success_rate():
         data=df,
         x="Password",
         y="Accuracy",
-        palette="muted",  # viridis",  # Good for academic papers
-        edgecolor="black",  # Adds definition
+        edgecolor="black",
         capsize=0.05,
         width=0.5
     )
@@ -428,41 +433,24 @@ def plot_distance_test():
 
 
 def plot_angle_test():
-    scenarios = ["Front view (0°)\nThumb typing", "Front view (0°)\nIndex typing",
-                 "Turned view (45°)\nThumb typing", "Turned view (45°)\nIndex typing",
-                 "Side view (90°)\nThumb typing", "Side view (90°)\nIndex typing",]
+    scenarios = ["Front view (0°)", "Turned view (45°)", "Side view (90°)"]
     temp_scenarios = ["0deg", "45deg", "90deg"]
     users = ["p0", "p1"]
     num_version = 8
     password = "@2tfb6XjhR"
-    videos = []
-    for scenario in temp_scenarios:
-        for user in users:
-            scenario_videos = []
-            for i in range(1, num_version+1):
-                ver = "ver" + str(i)
-                video_data_dir = user + "_" + scenario + "_" + password + "_" + ver
-                scenario_videos.append(video_data_dir)
-            videos.append(scenario_videos)
     parent_dir_name = "angle_tests"
     title = "Attack angle"
-    save_title = "angle_results"
     color = "darksalmon"
-    plot_scenario_strength(videos, scenarios, password, title=title, parent_dir_name=parent_dir_name, save_title=save_title, color=color, add_time=True)
-
-    scenarios = ["Front view (0°)", "Turned view (45°)", "Side view (90°)"]
     videos = []
     for scenario in temp_scenarios:
         scenario_videos = []
         for user in users:
-            if scenario == "90deg" and user == "p0":
-                continue
             for i in range(1, num_version + 1):
                 ver = "ver" + str(i)
                 video_data_dir = user + "_" + scenario + "_" + password + "_" + ver
                 scenario_videos.append(video_data_dir)
         videos.append(scenario_videos)
-    save_title = "angle_results_full"
+    save_title = "angle_results"
     plot_scenario_strength(videos, scenarios, password, title=title, parent_dir_name=parent_dir_name, save_title=save_title, color=color, add_time=True)
 
 
@@ -482,8 +470,7 @@ def plot_backspace_test():
     save_title = "backspace_results"
     password = "1Piece4You"
     color = "lightgreen"
-    # The max rank in backspace is e21
-    plot_scenario_strength(videos, scenarios, password, title=title, parent_dir_name=parent_dir_name, save_title=save_title, color=color, add_time=True)
+    plot_scenario_strength(videos, scenarios, password, title=title, parent_dir_name=parent_dir_name, save_title=save_title, color=color, add_time=True, add_xlabel=False)
 
 
 def plot_phone_test_common():
@@ -522,7 +509,7 @@ def plot_common_password_strength():
     users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     title = "common"
     save_title = "avg_common"
-    plot_passwords_strengths(users, videos, passwords, title=title, parent_dir_name=parent_dir_name, save_title=save_title, add_time=True, add_title=False, added_idx=0)
+    plot_passwords_strengths(users, videos, passwords, title=title, parent_dir_name=parent_dir_name, save_title=save_title, add_time=True, add_title=False)
 
 
 def plot_generated_password_strength():
@@ -533,7 +520,7 @@ def plot_generated_password_strength():
     users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     title = "generated"
     save_title = "avg_generated"
-    plot_passwords_strengths(users, videos, passwords, title=title, parent_dir_name=parent_dir_name, save_title=save_title, add_time=True, add_title=False, added_idx=9)
+    plot_passwords_strengths(users, videos, passwords, title=title, parent_dir_name=parent_dir_name, save_title=save_title, add_time=True, add_title=False)
 
 
 def plot_phone_ablation():
