@@ -1,4 +1,4 @@
-# Video Keystroke Inference for Password Rank Estimation
+# Watch and Crack: Password Inference from Smart-Glasses Video
 
 A research system that infers smartphone passwords from video recordings of a user typing. By combining computer-vision-based keystroke detection with a-priori password statistics, the system estimates how many guesses an attacker would need to crack the observed password — quantifying the real-world security reduction caused by video surveillance.
 
@@ -189,7 +189,7 @@ This script must be run from the `evaluation/` directory (or with `evaluation/da
 │   ├── touch_estimator.py           # Keystroke peak detection
 │   ├── keystroke_classifier.py      # R3D-18 ensemble training & inference
 │   ├── video_keystroke_probs.py     # Touch-to-key probability mapping
-│   ├── rank_password.py             # PESrank integration & rank output
+│   ├── rank_password.py             # ESrank integration & rank output
 │   └── aprior_password_probs.py     # A-priori distribution generation
 ├── PESrank/                         # Password rank estimation algorithm
 ├── evaluation/
