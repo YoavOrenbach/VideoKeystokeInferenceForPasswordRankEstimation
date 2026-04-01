@@ -111,7 +111,8 @@ class PasswordProbDistribution:
         self.password_keys_dicts = [initialize_keys_dictionary() for _ in range(pass_len)]
 
 
-def generate_aprior_probs(corpus_path, aprior_dir_path, aprior_name):
+def generate_aprior_probs(corpus_path, aprior_dir_path, aprior_name, keyboard_type):
+    initialize_keyboard_layouts(keyboard_type)
     os.makedirs(aprior_dir_path, exist_ok=True)
     aprior_probs = {}
     with open(corpus_path, 'r', encoding='latin-1') as file:
@@ -202,9 +203,10 @@ def parse_args():
     parser.add_argument("--corpus-path", type=str, default="", help="Path to the password corpus")
     parser.add_argument("--aprior-dir", type=str, default="../utils/a_prior_probs", help="Directory to save aprior probability distribution")
     parser.add_argument("--aprior-name", type=str, default="aprior_probs_data_weakpass_4.pkl",help="Name of the aprior probability distribution")
+    parser.add_argument("--keyboard-type", type=str, default="gboard", choices=["gboard", "apple", "samsung"],help="Keyboard type")
     return parser.parse_args()
 
 
 if __name__ == '__main__':
     args = parse_args()
-    generate_aprior_probs(args.corpus_path, args.aprior_dir, args.aprior_name)
+    generate_aprior_probs(args.corpus_path, args.aprior_dir, args.aprior_name, args.keyboard_type)

@@ -1,1 +1,206 @@
-# VideoKeystokeInferenceForPasswordRankEstimation
+# Video Keystroke Inference for Password Rank Estimation
+
+A research system that infers smartphone passwords from video recordings of a user typing. By combining computer-vision-based keystroke detection with a-priori password statistics, the system estimates how many guesses an attacker would need to crack the observed password — quantifying the real-world security reduction caused by video surveillance.
+
+---
+
+## Overview
+
+The attack pipeline processes a video of someone typing on a smartphone and outputs three password rank estimates:
+
+| Rank | Description |
+|------|-------------|
+| **Prior Rank** | Password strength based on population statistics alone (baseline) |
+| **Video Rank** | Password strength as estimated from video evidence alone |
+| **Conflated Rank** | Bayesian fusion of prior statistics and video evidence (primary result) |
+
+Ranks are expressed in bits of entropy (log₂ of the number of guesses required).
+
+### Pipeline Stages
+
+1. **Smartphone Detection** — The smartphone screen is segmented and tracked across frames using SAM 
+2. **Hand Tracking** — 2: Initial fingertip positions are obtained via MediaPipe, with optical flow bridging failed detections
+3. **Finger Segmentation** —  SAM 3 refines finger localization to sub-pixel precision.
+4. **Touch Estimation** — Candidate keypress events are identified from the fingertip signal using peak detection and GMM-based thresholding
+5. **Keystroke Classification** — An ensemble of five R3D-18 networks predicts final keystrokes from the pseudo-labeled data
+6. **Post-Processing** — Backspace keys are detected and corrected
+7. **Video Probability Mapping** — The keyboard layout is dynamically estimated and per-key probabilities are computed across all candidate keyboard configurations
+8. **Password Ranking** — The ESrank algorithm estimates the password rank using prior, video, and conflated probability distributions
+
+---
+
+## Requirements
+
+### System
+
+- **OS**: Windows 11 (tested; other platforms may work)
+- **GPU**: NVIDIA RTX 3080 Ti or equivalent (CUDA 12.1 required)
+- **Python**: 3.11
+
+### Python Dependencies
+
+Install all dependencies with:
+
+```bash
+pip install -r requirements.txt
+```
+
+PyTorch must be installed with CUDA 12.1 support. If not already handled by `requirements.txt`, run:
+
+```bash
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+```
+
+### SAM3 Model Weights (Required — Manual Download)
+
+The SAM3 segmentation model weights (`sam3.pt`) are **not included** in this repository due to access restrictions.
+
+To obtain the weights:
+
+1. Visit the SAM3 model page on [Hugging Face](https://huggingface.co/facebook/sam3)
+2. Request access to the model weights (approval required)
+3. Once approved, download `sam3.pt`
+4. Place the file at `utils/sam3.pt` (or pass a custom path via `--sam3-model-path`)
+
+All other required assets are included:
+- `utils/hand_landmarker.task` — MediaPipe hand landmark model
+- `utils/a_prior_probs/aprior_probs_data_weakpass_4.pkl` — Pre-computed a-priori password distribution (Gboard)
+- `utils/a_prior_probs/aprior_probs_data_weakpass_4_samsung.pkl` — Pre-computed a-priori distribution (Samsung)
+
+---
+
+## Usage
+
+### 1. Run the Full Attack Pipeline
+
+Processes a video from start to finish and outputs the three password ranks.
+
+```bash
+python3 main.py --video-path <path/to/video.mp4> --password <password>
+```
+
+**Example** (using the included sample video):
+
+```bash
+python3 main.py \
+    --video-path videos/example/p0_com11_Supording00.mp4 \
+    --password Supording00
+```
+
+**All arguments:**
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--video-path` | `videos/example/p0_com11_Supording00.mp4` | Path to the input video |
+| `--password` | `Supording00` | The password being typed in the video |
+| `--data-dir` | `evaluation/data` | Directory for intermediate and output data |
+| `--num-hands` | `2` | Number of hands visible in the video |
+| `--fingertips` | `thumb` | Finger(s) to track: `thumb`, `index`, `middle`, `ring`, `pinky` |
+| `--mediapipe-model-path` | `utils/hand_landmarker.task` | Path to MediaPipe hand landmark model |
+| `--sam3-model-path` | `utils/sam3.pt` | Path to SAM3 model weights |
+| `--aprior-path` | `utils/a_prior_probs/aprior_probs_data_weakpass_4.pkl` | Path to pre-computed a-priori distribution |
+| `--esrank-b` | `14` | B parameter for the ESrank algorithm |
+| `--esrank-gamma` | `1.09` | Gamma parameter for the ESrank algorithm |
+| `--distance` | `close` | Camera distance: `close`, `far`, `very far` |
+| `--view` | `front` | Camera angle: `front`, `side`, `angle` |
+| `--keyboard-type` | `gboard` | Keyboard type: `gboard`, `apple`, `samsung` |
+| `--post-process` | `True` | Enable backspace post-processing |
+| `--use-sam-pts` | `True` | Use SAM3 points instead of MediaPipe points |
+| `--use-mediapipe-backbone` | `True` | Use MediaPipe as backbone for SAM3 tracking |
+
+**Output:** Ranks are printed to stdout and saved to `<data-dir>/<video-name>/ranks/ranks_map.pkl`.
+
+---
+
+### 2. Generate A-Prior Password Distribution
+
+Computes a per-position key probability distribution from a password corpus for a given keyboard type. Use this to add support for new corpora or keyboard layouts.
+
+```bash
+python3 pipeline/aprior_password_probs.py \
+    --corpus-path <path/to/corpus.txt> \
+    --keyboard-type <gboard|apple|samsung> \
+    --aprior-dir utils/a_prior_probs \
+    --aprior-name <output_filename.pkl>
+```
+
+**Example:**
+
+```bash
+python3 pipeline/aprior_password_probs.py \
+    --corpus-path data/passwords/rockyou.txt \
+    --keyboard-type apple \
+    --aprior-dir utils/a_prior_probs \
+    --aprior-name aprior_probs_apple.pkl
+```
+
+**All arguments:**
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--corpus-path` | *(required)* | Path to the plaintext password corpus (one password per line) |
+| `--keyboard-type` | `gboard` | Keyboard type: `gboard`, `apple`, `samsung` |
+| `--aprior-dir` | `../utils/a_prior_probs` | Directory to save the output `.pkl` file |
+| `--aprior-name` | `aprior_probs_data_weakpass_4.pkl` | Filename for the saved distribution |
+
+The resulting `.pkl` file can then be passed to `main.py` via `--aprior-path`.
+
+---
+
+### 3. Reproduce Paper Results and Plots
+
+Generates all evaluation figures from the paper by loading pre-saved rank results.
+
+```bash
+python3 evaluation/evaluate_ranks.py
+```
+
+This script must be run from the `evaluation/` directory (or with `evaluation/data/` populated with rank results). It produces the following plots, saved under `evaluation/results/`:
+
+| Plot | Description |
+|------|-------------|
+| Common password strength | Prior vs. video vs. conflated ranks across common passwords |
+| Generated password strength | Same comparison for randomly generated passwords |
+| Backspace test | Attack robustness when the user presses backspace |
+| Distance test | Attack effectiveness at varying camera distances (0.8m–3m) |
+| Height test | Attack effectiveness at varying camera heights (10cm–90cm) |
+| Angle test | Attack effectiveness at 0°, 45°, and 90° viewing angles |
+| Phone comparison (common) | Conflated ranks across Pixel 10, iPhone 16, and Galaxy A53 |
+| Phone comparison (generated) | Same comparison for generated passwords |
+| Attack success rate | Per-user and per-password pipeline completion rates |
+| Keyboard ratio ablation | Effect of keyboard area estimation on rank accuracy |
+
+> **Note:** This script reads from pre-saved `ranks_map.pkl` files under `evaluation/data/`. Results are only reproducible if the corresponding rank data has been generated by running the full pipeline on the paper's dataset.
+
+---
+
+## Project Structure
+
+```
+.
+├── main.py                          # Entry point: full pipeline
+├── requirements.txt                 # Python dependencies
+├── pipeline/
+│   ├── run.py                       # Pipeline orchestration
+│   ├── keyboard_tracker.py          # SAM3-based phone/keyboard detection
+│   ├── keyboard_layout.py           # Keyboard layout definitions
+│   ├── hand_tracking.py             # MediaPipe hand landmark collection
+│   ├── finger_tracking.py           # SAM3 finger segmentation & tracking
+│   ├── touch_estimator.py           # Keystroke peak detection
+│   ├── keystroke_classifier.py      # R3D-18 ensemble training & inference
+│   ├── video_keystroke_probs.py     # Touch-to-key probability mapping
+│   ├── rank_password.py             # PESrank integration & rank output
+│   └── aprior_password_probs.py     # A-priori distribution generation
+├── PESrank/                         # Password rank estimation algorithm
+├── evaluation/
+│   ├── evaluate_ranks.py            # Result plotting for the paper
+│   └── data/                        # Per-video rank outputs
+├── utils/
+│   ├── hand_landmarker.task         # MediaPipe model (included)
+│   ├── sam3.pt                      # SAM3 weights (download separately)
+│   └── a_prior_probs/               # Pre-computed distributions (included)
+└── videos/
+    └── example/                     # Sample videos for quick testing
+```
+
+---
