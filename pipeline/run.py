@@ -47,6 +47,9 @@ def run_pipeline(video_path, password, data_dir, num_hands, fingertips, num_fing
         use_sam_pts: If True, use SAM3 finger tracks; otherwise use MediaPipe points.
         use_mediapipe_backbone: If True, anchor SAM3 detections to MediaPipe positions.
     """
+    if not os.path.exists(sam3_model_path):
+        print("SAM3 model not found. Exiting...")
+        return
     video_name = os.path.splitext(os.path.basename(video_path))[0]
     parent_dir_name = os.path.basename(os.path.dirname(video_path))
     data_path = os.path.join(data_dir, parent_dir_name, video_name)
