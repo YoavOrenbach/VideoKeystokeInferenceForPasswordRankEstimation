@@ -1,7 +1,7 @@
 import os
 from pipeline.keyboard_tracker import track_smartphone
 from pipeline.keystroke_classifier import train_ensemble, inference_ensemble, load_predicted_keystrokes
-from pipeline.rank_password import compute_password_rank, test_aprior_password
+from pipeline.rank_password import compute_password_rank
 from pipeline.hand_tracking import collect_finger_data
 from pipeline.finger_tracking import track_fingers
 from pipeline.touch_estimator import estimate_touch_points, load_touch_data

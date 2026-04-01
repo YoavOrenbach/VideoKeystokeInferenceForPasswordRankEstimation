@@ -130,9 +130,6 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     print(f"\nTyped password length: {typed_password_len}, typed password: {typed_password}")
     if typed_password_len not in aprior_probs_dist or typed_password_len not in all_predicted_keystrokes:
         print("Invalid video password length - attack has failed!")
-        ranks_map = {"pes_rank": pesrank, "prior_rank": MAX_RANK, "video_rank": MAX_RANK, "conflated_rank": MAX_RANK}
-        with open(f'{output_dir}/ranks_map.pkl', 'wb') as f:
-            pickle.dump(ranks_map, f)
         return
 
     # 4. Compute video probabilities of the typed password
@@ -181,20 +178,3 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     ranks_map = {"pes_rank": pesrank, "prior_rank": aprior_rank, "video_rank": video_rank, "conflated_rank": conflated_rank}
     with open(f'{output_dir}/ranks_map.pkl', 'wb') as f:
         pickle.dump(ranks_map, f)
-
-
-def test_aprior_password(password, aprior_path, b, gamma, keyboard_type="gboard"):
-    aprior_probs_dist = load_aprior_probs_dist(aprior_path)
-    token_to_idx, num_tokens = initialize_keyboard_layouts(keyboard_type)
-    typed_password = convert_password_to_typed_password(password)
-    typed_password_len = len(typed_password)
-    aprior_probs = aprior_probs_dist[typed_password_len].password_keys_dicts
-    aprior_matrix = distribution_to_matrix(aprior_probs, token_to_idx, num_tokens)
-    aprior_password_prob = 1
-    for i, key in enumerate(typed_password):
-        token_idx = token_to_idx[key]
-        aprior_password_prob *= float(aprior_matrix[i][token_idx])
-
-    aprior_matrix = np.sort(aprior_matrix, axis=1)[:, ::-1]
-    aprior_rank = PESrank.get_esrank(P=aprior_matrix, password_len=typed_password_len, password_probs=aprior_password_prob, gamma=gamma, b=b, use_config=False)
-    print(f"Prior rank: {aprior_rank}")

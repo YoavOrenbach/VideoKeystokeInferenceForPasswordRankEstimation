@@ -19,9 +19,9 @@ def check_cuda():
 def parse_args():
     parser = argparse.ArgumentParser(description="Pipeline configuration")
 
-    parser.add_argument("--video-path", type=str, default="videos/all_passwords/p0_com10_1Piece4You.mp4", help="Path to the input video")
-    parser.add_argument("--password", type=str, default="1Piece4You", help="Password")
-    parser.add_argument("--data-dir", type=str, default="pipeline/data", help="Directory for data output")
+    parser.add_argument("--video-path", type=str, default="videos/example/p0_com11_Supording00.mp4", help="Path to the input video")
+    parser.add_argument("--password", type=str, default="Supording00", help="Password")
+    parser.add_argument("--data-dir", type=str, default="evaluation/data", help="Directory for data output")
     parser.add_argument("--num-hands", type=int, default=2, help="Number of hands to track")
     parser.add_argument("--fingertips", type=str, nargs="+", default=["thumb"], choices=["thumb", "index", "middle", "ring", "pinky"], help="List of fingertips to track")
     parser.add_argument("--mediapipe-model-path", type=str, default="utils/hand_landmarker.task", help="Path to mediapipe model")
