@@ -19,10 +19,42 @@ plt.rcParams.update({
     "ytick.labelsize": 12
 })
 
+# Shared keyword arguments for all sns.pointplot calls
+POINTPLOT_KWARGS = dict(
+    errorbar=('ci', 95),
+    n_boot=1000,
+    seed=42,
+    capsize=0.15,
+    markers='o',
+    linestyles='--',
+    err_kws={'linewidth': 1.5},
+)
 
-# --- HELPER: Convert Rank to Bits ---
+
+# --- HELPERS ---
 def rank_to_bits(rank):
     return math.log2(rank)
+
+
+def _add_time_axis(ax, max_bits):
+    ax2 = ax.twinx()
+    ax2.set_ylim(0, max_bits)
+    milestones = [
+        (48, "1 Hour"),
+        (53, "1 Day"),
+        (58, "1 Month"),
+        (62, "1 Year"),
+        (70, "Centuries"),
+    ]
+    ax2.set_yticks([m[0] for m in milestones])
+    ax2.set_yticklabels([m[1] for m in milestones])
+    ax2.grid(False)
+
+
+def _save_fig(save_dir, save_title):
+    os.makedirs(save_dir, exist_ok=True)
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
+    plt.show()
 
 
 def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, save_title, legend_loc="upper left", add_time=False, add_title=True):
@@ -74,14 +106,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        errorbar=('ci', 95),
-                        n_boot=1000,
-                        seed=42,
-                        capsize=0.15,
-                        markers='o',
-                        linestyles='--',
-                        err_kws={'linewidth': 1.5},
-                        linewidth=3.0)
+                        **POINTPLOT_KWARGS, linewidth=3.0)
 
     max_prior_bits += 2
 
@@ -91,38 +116,17 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     if not add_time:
         plt.ylabel("Password Strength (Bits)")
         plt.xlabel("Password & Length")
-        plt.ylim(0, max_prior_bits)  # Adjust based on your max bits
+        plt.ylim(0, max_prior_bits)
         plt.legend(loc=legend_loc)
-
     else:
         ax1.set_ylabel("Password Strength (Bits)")
         ax1.set_xlabel("Password & Length")
         ax1.set_ylim(0, max_prior_bits)
         ax1.legend(loc=legend_loc)
+        _add_time_axis(ax1, max_prior_bits)
 
-        # 3. Secondary Axis: Time to Crack
-        ax2 = ax1.twinx()
-        ax2.set_ylim(0, max_prior_bits)  # Must match ax1 limits
-
-        milestones = [
-            (48, "1 Hour"),
-            (53, "1 Day"),
-            (58, "1 Month"),
-            (62, "1 Year"),
-            (70, "Centuries")
-        ]
-        ax2.set_yticks([m[0] for m in milestones])
-        ax2.set_yticklabels([m[1] for m in milestones])
-        ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
-
-    # Add a horizontal line for "Crackable in 1 Hour" (assuming 10^10 guess/sec)
-    # 1 hour ~ 3.6e13 guesses ~ 45 bits
-    # plt.axhline(y=45, color='r', linestyle='--', alpha=0.5, label='Crackable in 1 Hour (GPU)')
     plt.tight_layout()
-    save_dir = "results/" + parent_dir_name
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
+    _save_fig("results/" + parent_dir_name, save_title)
 
 
 def plot_scenario_strength(all_scenario_videos, scenarios, password, title, parent_dir_name, save_title, color="skyblue", legend_loc="upper left", add_time=False, boxplot=True, add_title=False, add_xlabel=True):
@@ -140,7 +144,6 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
                 conf_bits = rank_to_bits(ranks_map["conflated_rank"])
                 data.append({"Scenario": scenario, "Bits": conf_bits})
 
-
     df = pd.DataFrame(data)
     # 2. Create Plot
     plt.figure(figsize=(14, 7))
@@ -150,20 +153,13 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
             data=df,
             x="Scenario",
             y="Bits",
-            color=color, # Single color since x-axis differentiates
+            color=color,  # Single color since x-axis differentiates
             width=0.5,  # Make boxes thinner
             showfliers=False  # Turn off outlier diamonds (we show points instead)
         )
     else:
         ax1 = sns.pointplot(data=df, x="Scenario", y="Bits",
-                            errorbar=('ci', 95),
-                            n_boot=1000,
-                            seed=42,
-                            capsize=0.15,
-                            markers='o',
-                            linestyles='--',
-                            err_kws={'linewidth': 1.5},
-                            linewidth=2.5)
+                            **POINTPLOT_KWARGS, linewidth=2.5)
 
     # 3. Formatting
     if add_title:
@@ -172,35 +168,15 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
     if not add_time:
         plt.ylabel("Password Strength (Bits)")
         plt.xlabel(f"{title}")
-        plt.ylim(0, 105)  # Adjust based on your max bits
-
+        plt.ylim(0, 105)
     else:
         ax1.set_ylabel("Password Strength (Bits)")
-        if add_xlabel:
-            ax1.set_xlabel(f"{title}")
-        else:
-            ax1.set_xlabel('')
+        ax1.set_xlabel(f"{title}" if add_xlabel else '')
         ax1.set_ylim(0, 105)
+        _add_time_axis(ax1, 105)
 
-        # 3. Secondary Axis: Time to Crack
-        ax2 = ax1.twinx()
-        ax2.set_ylim(0, 105)  # Must match ax1 limits
-
-        milestones = [
-            (48, "1 Hour"),
-            (53, "1 Day"),
-            (58, "1 Month"),
-            (62, "1 Year"),
-            (70, "Centuries"),
-        ]
-        ax2.set_yticks([m[0] for m in milestones])
-        ax2.set_yticklabels([m[1] for m in milestones])
-        ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
     plt.tight_layout()
-    save_dir = "results/" + parent_dir_name
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
+    _save_fig("results/" + parent_dir_name, save_title)
 
 
 def plot_passwords_strengths_different_phones(users, phone_videos, passwords, phones, parent_dir_name, title, save_title, legend_loc="upper left", ranks_to_show="conf", add_title=False):
@@ -260,14 +236,7 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        errorbar=('ci', 95),
-                        n_boot=1000,
-                        seed=42,
-                        capsize=0.15,
-                        markers='o',
-                        linestyles='--',
-                        err_kws={'linewidth': 1.5},
-                        linewidth=3.0)
+                        **POINTPLOT_KWARGS, linewidth=3.0)
 
     max_prior_bits += 2
 
@@ -278,30 +247,10 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     ax1.set_xlabel("Password & Length")
     ax1.set_ylim(0, max_prior_bits)
     ax1.legend(loc=legend_loc)
+    _add_time_axis(ax1, max_prior_bits)
 
-    # 3. Secondary Axis: Time to Crack
-    ax2 = ax1.twinx()
-    ax2.set_ylim(0, max_prior_bits)  # Must match ax1 limits
-
-    milestones = [
-        (48, "1 Hour"),
-        (53, "1 Day"),
-        (58, "1 Month"),
-        (62, "1 Year"),
-        (70, "Centuries")
-    ]
-    ax2.set_yticks([m[0] for m in milestones])
-    ax2.set_yticklabels([m[1] for m in milestones])
-    ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
-
-    # Add a horizontal line for "Crackable in 1 Hour" (assuming 10^10 guess/sec)
-    # 1 hour ~ 3.6e13 guesses ~ 45 bits
-    # plt.axhline(y=45, color='r', linestyle='--', alpha=0.5, label='Crackable in 1 Hour (GPU)')
     plt.tight_layout()
-    save_dir = "results/" + parent_dir_name
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
+    _save_fig("results/" + parent_dir_name, save_title)
 
 
 def plot_attack_success_rate():
@@ -353,11 +302,7 @@ def plot_attack_success_rate():
     plt.ylabel("Attack accuracy")
     plt.xlabel("Participants")
     plt.tight_layout()
-    save_dir = "results/ablation"
-    save_title = "users_accuracy"
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
+    _save_fig("results/ablation", "users_accuracy")
 
     data_passwords = []
     for pass_idx, user in enumerate(passwords):
@@ -386,10 +331,78 @@ def plot_attack_success_rate():
     plt.ylabel("Attack accuracy")
     plt.xlabel("Passwords")
     plt.tight_layout()
-    save_dir = "results/ablation/passwords"
-    save_title = "passwords_accuracy"
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
+    _save_fig("results/ablation", "passwords_accuracy")
+
+
+def plot_phone_ablation():
+    videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3",
+              "com11_Supording00",
+              "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password",
+              "com15_Romeo&Juliet101", "com16_#100Mildoller$!!",
+              "gen8_9pkE!Bsy", "gen9_bSYjpP6i_", "gen10_@2tfb6XjhR",
+              "gen11_yA#4a_SaZUx", "gen12_Py&$DGa3qWb6",
+              "gen13_pZa$r59nPaBS5", "gen14_6Y_ttY9vybK8Pf", "gen15_7p5whefTpJ5_6&b",
+              "gen16_iLaE%!H&2wnoAtA!"]
+    passwords = ["Myspace0", "Free2play", "Junglelov3", "Supording00", "Apocaliptic4", "MatrixGamer07",
+                 "1Word1password", "Romeo&Juliet101", "#100Mildoller$!!",
+                 "9pkE!Bsy", "bSYjpP6i*", "@2tfb6XjhR", "yA#4a*SaZUx", "Py&$DGa3qWb6",
+                 "pZa$r59nPaBS5", "6Y*ttY9vybK8Pf", "7p5whefTpJ5*6&b", "iLaE%!H&2wnoAtA!"]
+    users = ["p0", "p1"]
+    phones = ["pixel", "iphone", "samsung"]
+    phone_names = [" Pixel 10", "Iphone 16", "Galaxy A53"]
+    parent_dir_name = "phone_tests"
+    save_title = "phones_ablation"
+    legend_loc = 'upper left'
+    data = []
+    total_len = len(passwords) * len(users)
+    for phone, pname in zip(phones, phone_names):
+        conf_bits, conf_bits2, conf_bits3 = 0, 0, 0
+        for video, password in zip(videos, passwords):
+            for user in users:
+                video_name = user + "_" + phone + "_" + video
+                data_path = os.path.join("data", parent_dir_name, video_name)
+                output_dir = os.path.join(data_path, "ranks")
+                with open(f"{output_dir}/ranks_map.pkl", 'rb') as file:
+                    ranks_map = pickle.load(file)
+                with open(f"{output_dir}/ranks_map_0.3.pkl", 'rb') as file:
+                    ranks_map2 = pickle.load(file)
+                with open(f"{output_dir}/ranks_map_0.4.pkl", 'rb') as file:
+                    ranks_map3 = pickle.load(file)
+                conf_bits += rank_to_bits(ranks_map["conflated_rank"])
+                conf_bits2 += rank_to_bits(ranks_map2["conflated_rank"])
+                conf_bits3 += rank_to_bits(ranks_map3["conflated_rank"])
+
+        conf_bits /= total_len
+        conf_bits2 /= total_len
+        conf_bits3 /= total_len
+        data.append({"Phone": pname, "Method": f"Dynamic keyboard ratio rank", "Bits": conf_bits})
+        data.append({"Phone": pname, "Method": f"0.3 keyboard ratio rank", "Bits": conf_bits2})
+        data.append({"Phone": pname, "Method": f"0.4 keyboard ratio rank", "Bits": conf_bits3})
+
+    df = pd.DataFrame(data)
+    # 2. Create Plot
+    plt.figure(figsize=(14, 7))
+
+    ax1 = sns.barplot(
+        data=df,
+        x="Phone",
+        y="Bits",
+        hue="Method",
+        palette="muted",
+        edgecolor="black",
+        capsize=0.05
+    )
+
+    # 3. Formatting
+    #plt.title(f"Average attack strength with different keyboard ratios")
+    ax1.set_ylabel("Password Strength (Bits)")
+    ax1.set_xlabel(f"Smartphone devices")
+    ax1.set_ylim(0, 105)
+    ax1.legend(loc=legend_loc)
+    _add_time_axis(ax1, 105)
+
+    plt.tight_layout()
+    _save_fig("results/ablation", save_title)
 
 
 def plot_height_test():
@@ -523,94 +536,6 @@ def plot_generated_password_strength():
     plot_passwords_strengths(users, videos, passwords, title=title, parent_dir_name=parent_dir_name, save_title=save_title, add_time=True, add_title=False)
 
 
-def plot_phone_ablation():
-    videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3",
-              "com11_Supording00",
-              "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password",
-              "com15_Romeo&Juliet101", "com16_#100Mildoller$!!",
-              "gen8_9pkE!Bsy", "gen9_bSYjpP6i_", "gen10_@2tfb6XjhR",
-              "gen11_yA#4a_SaZUx", "gen12_Py&$DGa3qWb6",
-              "gen13_pZa$r59nPaBS5", "gen14_6Y_ttY9vybK8Pf", "gen15_7p5whefTpJ5_6&b",
-              "gen16_iLaE%!H&2wnoAtA!"]
-    passwords = ["Myspace0", "Free2play", "Junglelov3", "Supording00", "Apocaliptic4", "MatrixGamer07",
-                 "1Word1password", "Romeo&Juliet101", "#100Mildoller$!!",
-                 "9pkE!Bsy", "bSYjpP6i*", "@2tfb6XjhR", "yA#4a*SaZUx", "Py&$DGa3qWb6",
-                 "pZa$r59nPaBS5", "6Y*ttY9vybK8Pf", "7p5whefTpJ5*6&b", "iLaE%!H&2wnoAtA!"]
-    users = ["p0", "p1"]
-    phones = ["pixel", "iphone", "samsung"]
-    phone_names = [" Pixel 10", "Iphone 16", "Galaxy A53"]
-    parent_dir_name = "phone_tests"
-    save_title = "phones_ablation"
-    legend_loc = 'upper left'
-    data = []
-    total_len = len(passwords) * len(users)
-    for phone, pname in zip(phones, phone_names):
-        conf_bits, conf_bits2, conf_bits3 = 0, 0, 0
-        for video, password in zip(videos, passwords):
-            for user in users:
-                video_name = user + "_" + phone + "_" + video
-                data_path = os.path.join("data", parent_dir_name, video_name)
-                output_dir = os.path.join(data_path, "ranks")
-                with open(f"{output_dir}/ranks_map.pkl", 'rb') as file:
-                    ranks_map = pickle.load(file)
-                with open(f"{output_dir}/ranks_map_0.3.pkl", 'rb') as file:
-                    ranks_map2 = pickle.load(file)
-                with open(f"{output_dir}/ranks_map_0.4.pkl", 'rb') as file:
-                    ranks_map3 = pickle.load(file)
-                conf_bits += rank_to_bits(ranks_map["conflated_rank"])
-                conf_bits2 += rank_to_bits(ranks_map2["conflated_rank"])
-                conf_bits3 += rank_to_bits(ranks_map3["conflated_rank"])
-
-        conf_bits /= total_len
-        conf_bits2 /= total_len
-        conf_bits3 /= total_len
-        data.append({"Phone": pname, "Method": f"Dynamic keyboard ratio rank", "Bits": conf_bits})
-        data.append({"Phone": pname, "Method": f"0.3 keyboard ratio rank", "Bits": conf_bits2})
-        data.append({"Phone": pname, "Method": f"0.4 keyboard ratio rank", "Bits": conf_bits3})
-
-
-    df = pd.DataFrame(data)
-    # 2. Create Plot
-    plt.figure(figsize=(14, 7))
-
-    ax1 = sns.barplot(
-        data=df,
-        x="Phone",
-        y="Bits",
-        hue="Method",
-        palette="muted", # viridis",  # Good for academic papers
-        edgecolor="black",  # Adds definition
-        capsize=0.05
-    )
-
-    # 3. Formatting
-    #plt.title(f"Average attack strength with different keyboard ratios")
-    ax1.set_ylabel("Password Strength (Bits)")
-    ax1.set_xlabel(f"Smartphone devices")
-    ax1.set_ylim(0, 105)
-    ax1.legend(loc=legend_loc)
-
-    # 3. Secondary Axis: Time to Crack
-    ax2 = ax1.twinx()
-    ax2.set_ylim(0, 105)  # Must match ax1 limits
-
-    milestones = [
-        (48, "1 Hour"),
-        (53, "1 Day"),
-        (58, "1 Month"),
-        (62, "1 Year"),
-        (70, "Centuries")
-    ]
-    ax2.set_yticks([m[0] for m in milestones])
-    ax2.set_yticklabels([m[1] for m in milestones])
-    ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
-    plt.tight_layout()
-    save_dir = "results/ablation"
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
-    plt.show()
-
-
 # Run
 if __name__ == "__main__":
     plot_common_password_strength()
@@ -626,4 +551,3 @@ if __name__ == "__main__":
 
     plot_attack_success_rate()
     plot_phone_ablation()
-
