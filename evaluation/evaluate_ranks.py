@@ -8,9 +8,16 @@ import pickle
 # --- 1. CONFIGURATION FOR RESEARCH PLOTS ---
 # Set style to be clean and suitable for papers (white background, grid)
 sns.set_theme(style="whitegrid", context="paper", font_scale=1.4)
-plt.rcParams['font.family'] = 'serif'  # Serif fonts (Times/Computer Modern) look more academic
-plt.rcParams['axes.titlesize'] = 16
-plt.rcParams['axes.labelsize'] = 14
+plt.rcParams.update({
+    "font.family": "serif",
+    "font.serif": ["Linux Libertine", "Libertine", "DejaVu Serif"],
+    "pgf.rcfonts": False,
+    "axes.titlesize": 16,
+    "axes.labelsize": 14,
+    "legend.fontsize": 12,
+    "xtick.labelsize": 12,
+    "ytick.labelsize": 12
+})
 
 
 # --- HELPER: Convert Rank to Bits ---
@@ -73,22 +80,23 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
                         capsize=0.15,
                         markers='o',
                         linestyles='--',
-                        errwidth=1.5,
+                        err_kws={'linewidth': 1.5},
                         linewidth=3.0)
 
     max_prior_bits += 2
 
     # 3. Formatting
     if add_title:
-        plt.title(f"Estimated attack strength on {title} passwords", fontsize=16)
+        plt.title(f"Estimated attack strength on {title} passwords")
     if not add_time:
-        plt.ylabel("Password Strength (Bits)", fontsize=14)
-        plt.xlabel(f"Password & Length", fontsize=14)
+        plt.ylabel("Password Strength (Bits)")
+        plt.xlabel("Password & Length")
         plt.ylim(0, max_prior_bits)  # Adjust based on your max bits
+        plt.legend(loc=legend_loc)
 
     else:
-        ax1.set_ylabel("Password Strength (Bits)", fontsize=14)
-        ax1.set_xlabel(f"Password & Length", fontsize=14)
+        ax1.set_ylabel("Password Strength (Bits)")
+        ax1.set_xlabel("Password & Length")
         ax1.set_ylim(0, max_prior_bits)
         ax1.legend(loc=legend_loc)
 
@@ -110,12 +118,10 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     # Add a horizontal line for "Crackable in 1 Hour" (assuming 10^10 guess/sec)
     # 1 hour ~ 3.6e13 guesses ~ 45 bits
     # plt.axhline(y=45, color='r', linestyle='--', alpha=0.5, label='Crackable in 1 Hour (GPU)')
-
-    plt.legend(loc=legend_loc)
     plt.tight_layout()
     save_dir = "results/" + parent_dir_name
     os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}", dpi=300)
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
 
@@ -156,26 +162,25 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
                             capsize=0.15,
                             markers='o',
                             linestyles='--',
-                            errwidth=1.5,
+                            err_kws={'linewidth': 1.5},
                             linewidth=2.5)
 
     # 3. Formatting
     if add_title:
-        plt.title(f"Randomly generated password conflated ranks across different {title}", fontsize=16)
-        #plt.title(f"Attack strength when pressing on the backspace key", fontsize=16)
+        plt.title(f"Randomly generated password conflated ranks across different {title}")
+        #plt.title(f"Attack strength when pressing on the backspace key")
     if not add_time:
-        plt.ylabel("Password Strength (Bits)", fontsize=14)
-        plt.xlabel(f"{title}", fontsize=14)
+        plt.ylabel("Password Strength (Bits)")
+        plt.xlabel(f"{title}")
         plt.ylim(0, 105)  # Adjust based on your max bits
 
     else:
-        ax1.set_ylabel("Password Strength (Bits)", fontsize=14)
+        ax1.set_ylabel("Password Strength (Bits)")
         if add_xlabel:
-            ax1.set_xlabel(f"{title}", fontsize=14)
+            ax1.set_xlabel(f"{title}")
         else:
             ax1.set_xlabel('')
         ax1.set_ylim(0, 105)
-        ax1.legend(loc=legend_loc)
 
         # 3. Secondary Axis: Time to Crack
         ax2 = ax1.twinx()
@@ -191,12 +196,10 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
         ax2.set_yticks([m[0] for m in milestones])
         ax2.set_yticklabels([m[1] for m in milestones])
         ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
-
-    plt.legend(loc=legend_loc, bbox_to_anchor=(1, 1))
     plt.tight_layout()
     save_dir = "results/" + parent_dir_name
     os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}", dpi=300)
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
 
@@ -216,7 +219,6 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
                 with open(ranks_path, 'rb') as file:
                     ranks_map = pickle.load(file)
 
-                print(ranks_map)
                 prior_bits = rank_to_bits(ranks_map["prior_rank"])
                 max_prior_bits = max(max_prior_bits, prior_bits)
                 vid_bits = rank_to_bits(ranks_map["video_rank"])
@@ -264,17 +266,16 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
                         capsize=0.15,
                         markers='o',
                         linestyles='--',
-                        errwidth=1.5,
+                        err_kws={'linewidth': 1.5},
                         linewidth=3.0)
-
 
     max_prior_bits += 2
 
     # 3. Formatting
     if add_title:
-        plt.title(f"Estimated attack using different phones for {title} passwords", fontsize=16)
-    ax1.set_ylabel("Password Strength (Bits)", fontsize=14)
-    ax1.set_xlabel(f"Password & Length", fontsize=14)
+        plt.title(f"Estimated attack using different phones for {title} passwords")
+    ax1.set_ylabel("Password Strength (Bits)")
+    ax1.set_xlabel("Password & Length")
     ax1.set_ylim(0, max_prior_bits)
     ax1.legend(loc=legend_loc)
 
@@ -296,12 +297,10 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     # Add a horizontal line for "Crackable in 1 Hour" (assuming 10^10 guess/sec)
     # 1 hour ~ 3.6e13 guesses ~ 45 bits
     # plt.axhline(y=45, color='r', linestyle='--', alpha=0.5, label='Crackable in 1 Hour (GPU)')
-
-    plt.legend(loc=legend_loc)
     plt.tight_layout()
     save_dir = "results/" + parent_dir_name
     os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}", dpi=300)
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
 
@@ -351,12 +350,13 @@ def plot_attack_success_rate():
 
     # 3. Formatting
     #plt.title(f"Users attack accuracy for all password set")
-    plt.ylabel("Attack accuracy", fontsize=14)
-    plt.xlabel("Participants", fontsize=14)
+    plt.ylabel("Attack accuracy")
+    plt.xlabel("Participants")
     plt.tight_layout()
-    save_dir = "results/ablation/users"
+    save_dir = "results/ablation"
+    save_title = "users_accuracy"
     os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(save_dir, dpi=300)
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
     data_passwords = []
@@ -382,13 +382,13 @@ def plot_attack_success_rate():
             ha='center', va='bottom')
 
     # 3. Formatting
-    #plt.title(f"Passwords attack accuracy for all users", fontsize=14)
-    plt.ylabel("Attack accuracy", fontsize=14)
+    #plt.title(f"Passwords attack accuracy for all users")
+    plt.ylabel("Attack accuracy")
     plt.xlabel("Passwords")
     plt.tight_layout()
     save_dir = "results/ablation/passwords"
-    os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(save_dir, dpi=300)
+    save_title = "passwords_accuracy"
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
 
@@ -584,9 +584,9 @@ def plot_phone_ablation():
     )
 
     # 3. Formatting
-    #plt.title(f"Average attack strength with different keyboard ratios", fontsize=16)
-    ax1.set_ylabel("Password Strength (Bits)", fontsize=14)
-    ax1.set_xlabel(f"Smartphone devices", fontsize=14)
+    #plt.title(f"Average attack strength with different keyboard ratios")
+    ax1.set_ylabel("Password Strength (Bits)")
+    ax1.set_xlabel(f"Smartphone devices")
     ax1.set_ylim(0, 105)
     ax1.legend(loc=legend_loc)
 
@@ -604,12 +604,10 @@ def plot_phone_ablation():
     ax2.set_yticks([m[0] for m in milestones])
     ax2.set_yticklabels([m[1] for m in milestones])
     ax2.grid(False)  # Hide grid for 2nd axis to keep it clean
-
-    plt.legend(loc=legend_loc, bbox_to_anchor=(1, 1))
     plt.tight_layout()
     save_dir = "results/ablation"
     os.makedirs(save_dir, exist_ok=True)
-    plt.savefig(f"{save_dir}/{save_title}", dpi=300)  # High DPI for thesis
+    plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
 
 
