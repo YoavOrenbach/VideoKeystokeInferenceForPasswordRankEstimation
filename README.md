@@ -36,6 +36,7 @@ Ranks are expressed in bits of entropy (log₂ of the number of guesses required
 - **OS**: Windows 11 (tested; other platforms may work)
 - **GPU**: NVIDIA RTX 3080 Ti or equivalent (CUDA 12.1 required)
 - **Python**: 3.11
+- **Git**: Required to install the CLIP dependency from source
 
 ### Python Dependencies
 
@@ -79,12 +80,16 @@ Processes a video from start to finish and outputs the three password ranks.
 python3 main.py --video-path <path/to/video.mp4> --password <password>
 ```
 
-**Example** (using the included sample video):
+**Quick start** (uses default arguments, runs on the included sample video):
 
 ```bash
-python3 main.py \
-    --video-path videos/example/p0_com11_Supording00.mp4 \
-    --password Supording00
+python3 main.py
+```
+
+**Example** (explicit arguments):
+
+```bash
+python3 main.py --video-path videos/example/p0_com11_Supording00.mp4 --password Supording00
 ```
 
 **All arguments:**
@@ -152,10 +157,11 @@ The resulting `.pkl` file can then be passed to `main.py` via `--aprior-path`.
 Generates all evaluation figures from the paper by loading pre-saved rank results.
 
 ```bash
-python3 evaluation/evaluate_ranks.py
+cd evaluation
+python3 evaluate_ranks.py
 ```
 
-This script must be run from the `evaluation/` directory (or with `evaluation/data/` populated with rank results). It produces the following plots, saved under `evaluation/results/`:
+This script must be run from the `evaluation/` directory, as it uses relative paths to locate rank data. It produces the following plots, saved under `evaluation/results/`:
 
 | Plot | Description |
 |------|-------------|
