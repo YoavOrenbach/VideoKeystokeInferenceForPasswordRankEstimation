@@ -4,6 +4,7 @@ import pandas as pd
 import math
 import os
 import pickle
+from scipy import stats
 
 # --- 1. CONFIGURATION FOR RESEARCH PLOTS ---
 # Set style to be clean and suitable for papers (white background, grid)
@@ -55,6 +56,28 @@ def _save_fig(save_dir, save_title):
     os.makedirs(save_dir, exist_ok=True)
     plt.savefig(f"{save_dir}/{save_title}.pdf", bbox_inches='tight', format='pdf')
     plt.show()
+
+
+def _perform_statistical_test(video_ranks, conflated_ranks, all_passwords, passwords_type_str):
+    per_password_video = {}
+    per_password_conflated = {}
+    for password, vid, conf in zip(all_passwords, video_ranks, conflated_ranks):
+        per_password_video.setdefault(password, []).append(vid)
+        per_password_conflated.setdefault(password, []).append(conf)
+
+    print(f"\n--- Paired Wilcoxon Signed-Rank Test: {passwords_type_str} ---")
+    for password in per_password_video:
+        vid_list = per_password_video[password]
+        conf_list = per_password_conflated[password]
+        if len(vid_list) < 2:
+            print(f"  {password.replace(chr(10), ' ')}: not enough samples (n={len(vid_list)}), skipping")
+            continue
+        stat, p_value = stats.wilcoxon(vid_list, conf_list)
+        if p_value < 0.001:
+            significance = "Significant difference"
+        else:
+            significance = "Not significant"
+        print(f"  {password.replace(chr(10), ' ')}: W={stat:.4f}, p={p_value:.4f} | {significance}")
 
 
 def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, save_title, legend_loc="upper left", add_time=False, add_title=True):
@@ -127,6 +150,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
 
     plt.tight_layout()
     _save_fig("results/" + parent_dir_name, save_title)
+    _perform_statistical_test(video_ranks, conflated_ranks, all_passwords, title + " passwords")
 
 
 def plot_scenario_strength(all_scenario_videos, scenarios, password, title, parent_dir_name, save_title, color="skyblue", legend_loc="upper left", add_time=False, boxplot=True, add_title=False, add_xlabel=True):
@@ -405,6 +429,54 @@ def plot_phone_ablation():
     _save_fig("results/ablation", save_title)
 
 
+def plot_sigma_ablation():
+    videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3", "com11_Supording00", "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password", "com15_Romeo&Juliet101", "com16_#100Mildoller$!!"]
+    passwords = ["Myspace0", "Free2play", "Junglelov3", "Supording00", "Apocaliptic4", "MatrixGamer07", "1Word1password", "Romeo&Juliet101", "#100Mildoller$!!"]
+    users = ["p0", "p1"]
+    sigma_vals = ["0.25", "0.5", "0.75", "1.0"]
+    conflated_ranks = [[] for _ in range(len(sigma_vals))]
+    all_passwords = []
+    parent_dir_name = "all_passwords"
+    save_title = "sigma_ablation"
+    save_dir = "results/ablation"
+    legend_loc = 'upper left'
+    for video, password in zip(videos, passwords):
+        for user in users:
+            video_name = user + "_" + video
+            data_path = os.path.join("data", parent_dir_name, video_name)
+            output_dir = os.path.join(data_path, "ranks")
+            with open(f"{output_dir}/ranks_map.pkl", 'rb') as file:
+                ranks_map1 = pickle.load(file)
+            with open(f"{output_dir}/ranks_map_s0.25.pkl", 'rb') as file:
+                ranks_map2 = pickle.load(file)
+            with open(f"{output_dir}/ranks_map_s0.75.pkl", 'rb') as file:
+                ranks_map3 = pickle.load(file)
+            with open(f"{output_dir}/ranks_map_s1.pkl", 'rb') as file:
+                ranks_map4 = pickle.load(file)
+            conflated_ranks[0].append(rank_to_bits(ranks_map1["conflated_rank"]))
+            conflated_ranks[1].append(rank_to_bits(ranks_map2["conflated_rank"]))
+            conflated_ranks[2].append(rank_to_bits(ranks_map3["conflated_rank"]))
+            conflated_ranks[3].append(rank_to_bits(ranks_map4["conflated_rank"]))
+            all_passwords.append(password)
+
+    plt.figure(figsize=(18, 8))
+    data = {"passwords": all_passwords, r'$\sigma = 0.25$': conflated_ranks[1], r'$\sigma = 0.5$': conflated_ranks[0],
+            r'$\sigma = 0.75$': conflated_ranks[2], r'$\sigma = 1.0$': conflated_ranks[3]}
+
+    df = pd.DataFrame(data)
+    dfl = pd.melt(df, ['passwords'])
+    ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
+                        **POINTPLOT_KWARGS, linewidth=3.0)
+
+    ax1.set_ylabel("Password Strength (Bits)")
+    ax1.set_xlabel("Password & Length")
+    ax1.set_ylim(0, 105)
+    ax1.legend(loc=legend_loc)
+    _add_time_axis(ax1, 105)
+    plt.tight_layout()
+    _save_fig(save_dir, save_title)
+
+
 def plot_height_test():
     scenarios = ["10cm", "30cm", "50cm", "70cm", "90cm"]
     users = ["p0", "p1"]
@@ -551,3 +623,4 @@ if __name__ == "__main__":
 
     plot_attack_success_rate()
     plot_phone_ablation()
+    plot_sigma_ablation()
