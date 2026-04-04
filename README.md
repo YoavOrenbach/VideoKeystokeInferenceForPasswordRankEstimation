@@ -122,7 +122,7 @@ python3 main.py --video-path videos/example/p0_com11_Supording00.mp4 --password 
 Computes a per-position key probability distribution from a password corpus for a given keyboard type. Use this to add support for new corpora or keyboard layouts.
 
 ```bash
-python3 pipeline/aprior_password_probs.py \
+python3 -m pipeline.aprior_password_probs \
     --corpus-path <path/to/corpus.txt> \
     --keyboard-type <gboard|apple|samsung> \
     --aprior-dir utils/a_prior_probs \
@@ -132,7 +132,7 @@ python3 pipeline/aprior_password_probs.py \
 **Example:**
 
 ```bash
-python3 pipeline/aprior_password_probs.py \
+python3 -m pipeline.aprior_password_probs \
     --corpus-path data/passwords/rockyou.txt \
     --keyboard-type apple \
     --aprior-dir utils/a_prior_probs \
