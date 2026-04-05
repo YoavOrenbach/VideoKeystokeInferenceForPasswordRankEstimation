@@ -432,7 +432,7 @@ def plot_phone_ablation():
 def plot_sigma_ablation():
     videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3", "com11_Supording00", "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password", "com15_Romeo&Juliet101", "com16_#100Mildoller$!!"]
     passwords = ["Myspace0", "Free2play", "Junglelov3", "Supording00", "Apocaliptic4", "MatrixGamer07", "1Word1password", "Romeo&Juliet101", "#100Mildoller$!!"]
-    users = ["p0", "p1"]
+    users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     sigma_vals = ["0.25", "0.5", "0.75", "1.0"]
     conflated_ranks = [[] for _ in range(len(sigma_vals))]
     all_passwords = []
@@ -444,20 +444,22 @@ def plot_sigma_ablation():
         for user in users:
             video_name = user + "_" + video
             data_path = os.path.join("data", parent_dir_name, video_name)
-            output_dir = os.path.join(data_path, "ranks")
-            with open(f"{output_dir}/ranks_map.pkl", 'rb') as file:
-                ranks_map1 = pickle.load(file)
-            with open(f"{output_dir}/ranks_map_s0.25.pkl", 'rb') as file:
-                ranks_map2 = pickle.load(file)
-            with open(f"{output_dir}/ranks_map_s0.75.pkl", 'rb') as file:
-                ranks_map3 = pickle.load(file)
-            with open(f"{output_dir}/ranks_map_s1.pkl", 'rb') as file:
-                ranks_map4 = pickle.load(file)
-            conflated_ranks[0].append(rank_to_bits(ranks_map1["conflated_rank"]))
-            conflated_ranks[1].append(rank_to_bits(ranks_map2["conflated_rank"]))
-            conflated_ranks[2].append(rank_to_bits(ranks_map3["conflated_rank"]))
-            conflated_ranks[3].append(rank_to_bits(ranks_map4["conflated_rank"]))
-            all_passwords.append(password)
+            ranks_path = os.path.join(data_path, "ranks", "ranks_map.pkl")
+            if os.path.exists(ranks_path):
+                output_dir = os.path.join(data_path, "ranks")
+                with open(f"{output_dir}/ranks_map.pkl", 'rb') as file: # This is the normal sigma = 0.5
+                    ranks_map1 = pickle.load(file)
+                with open(f"{output_dir}/ranks_map_s0.25.pkl", 'rb') as file: # This is the map of sigma = 0.25
+                    ranks_map2 = pickle.load(file)
+                with open(f"{output_dir}/ranks_map_s0.75.pkl", 'rb') as file: # This is the map of sigma = 0.75
+                    ranks_map3 = pickle.load(file)
+                with open(f"{output_dir}/ranks_map_s1.pkl", 'rb') as file: # This is the map of sigma = 1.0
+                    ranks_map4 = pickle.load(file)
+                conflated_ranks[0].append(rank_to_bits(ranks_map1["conflated_rank"]))
+                conflated_ranks[1].append(rank_to_bits(ranks_map2["conflated_rank"]))
+                conflated_ranks[2].append(rank_to_bits(ranks_map3["conflated_rank"]))
+                conflated_ranks[3].append(rank_to_bits(ranks_map4["conflated_rank"]))
+                all_passwords.append(password)
 
     plt.figure(figsize=(18, 8))
     data = {"passwords": all_passwords, r'$\sigma = 0.25$': conflated_ranks[1], r'$\sigma = 0.5$': conflated_ranks[0],
