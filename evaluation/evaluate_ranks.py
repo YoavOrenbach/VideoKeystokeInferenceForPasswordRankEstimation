@@ -15,7 +15,7 @@ plt.rcParams.update({
     "pgf.rcfonts": False,
     "axes.titlesize": 16,
     "axes.labelsize": 14,
-    "legend.fontsize": 12,
+    "legend.fontsize": 14,
     "xtick.labelsize": 12,
     "ytick.labelsize": 12
 })
@@ -104,7 +104,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
                 all_passwords.append(password)
 
     # 2. Create Plot
-    plt.figure(figsize=(18, 8))
+    plt.figure(figsize=(12, 8))
 
     # Prior plot
     data = {"passwords": all_passwords, "Prior": prior_ranks}
@@ -120,7 +120,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
         linestyle='--',
         color="green",
         errorbar=None,
-        linewidth=3.0
+        linewidth=2.0
     )
 
     # Video and Conflation plot
@@ -129,7 +129,7 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        **POINTPLOT_KWARGS, linewidth=3.0)
+                        **POINTPLOT_KWARGS, linewidth=2.0)
 
     max_prior_bits += 2
 
@@ -148,6 +148,8 @@ def plot_passwords_strengths(users, videos, passwords, title, parent_dir_name, s
         ax1.legend(loc=legend_loc)
         _add_time_axis(ax1, max_prior_bits)
 
+    ax1.set_xticks([i for i in range(len(ax1.get_xticklabels()))])
+    ax1.set_xticklabels(ax1.get_xticklabels(), rotation=45, ha='right')
     plt.tight_layout()
     _save_fig("results/" + parent_dir_name, save_title)
     _perform_statistical_test(video_ranks, conflated_ranks, all_passwords, title + " passwords")
@@ -170,20 +172,20 @@ def plot_scenario_strength(all_scenario_videos, scenarios, password, title, pare
 
     df = pd.DataFrame(data)
     # 2. Create Plot
-    plt.figure(figsize=(14, 7))
+    plt.figure(figsize=(10, 5))
 
     if boxplot:
         ax1 = sns.boxplot(
             data=df,
             x="Scenario",
             y="Bits",
-            color=color,  # Single color since x-axis differentiates
+            #color=color,  # Single color since x-axis differentiates
             width=0.5,  # Make boxes thinner
             showfliers=False  # Turn off outlier diamonds (we show points instead)
         )
     else:
         ax1 = sns.pointplot(data=df, x="Scenario", y="Bits",
-                            **POINTPLOT_KWARGS, linewidth=2.5)
+                            **POINTPLOT_KWARGS, linewidth=2.0)
 
     # 3. Formatting
     if add_title:
@@ -230,7 +232,7 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
                 conflated_ranks[i].append(conf_bits)
         set_prior_flg = False
 
-    plt.figure(figsize=(18, 8))
+    plt.figure(figsize=(12, 6))
 
     data = {"passwords": all_passwords, "Prior": prior_ranks}
     df = pd.DataFrame(data)
@@ -245,7 +247,7 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
         linestyle='--',
         color="darkorchid",
         errorbar=None,
-        linewidth=3.0
+        linewidth=2.0
     )
 
     if ranks_to_show == "all":
@@ -260,7 +262,7 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     dfl = pd.melt(df, ['passwords'])
 
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        **POINTPLOT_KWARGS, linewidth=3.0)
+                        **POINTPLOT_KWARGS, linewidth=2.0)
 
     max_prior_bits += 2
 
@@ -268,13 +270,16 @@ def plot_passwords_strengths_different_phones(users, phone_videos, passwords, ph
     if add_title:
         plt.title(f"Estimated attack using different phones for {title} passwords")
     ax1.set_ylabel("Password Strength (Bits)")
-    ax1.set_xlabel("Password & Length")
+    ax1.set_xlabel("Password length")
     ax1.set_ylim(0, max_prior_bits)
     ax1.legend(loc=legend_loc)
     _add_time_axis(ax1, max_prior_bits)
 
     plt.tight_layout()
     _save_fig("results/" + parent_dir_name, save_title)
+    _perform_statistical_test(conflated_ranks[0], conflated_ranks[1], all_passwords, "Pixel vs Iphone")
+    _perform_statistical_test(conflated_ranks[1], conflated_ranks[2], all_passwords, "Pixel vs Samsung")
+    _perform_statistical_test(conflated_ranks[0], conflated_ranks[2], all_passwords, "Iphone vs Samsung")
 
 
 def plot_attack_success_rate():
@@ -305,7 +310,7 @@ def plot_attack_success_rate():
         user_result = 100 * users_res[user_idx] / num_passwords
         data_users.append({"User": user, "Accuracy": user_result})
     df = pd.DataFrame(data_users)
-    plt.figure(figsize=(14, 7))
+    plt.figure(figsize=(12, 6))
 
     ax = sns.barplot(
         data=df,
@@ -333,7 +338,7 @@ def plot_attack_success_rate():
         password_result = 100 * passwords_res[pass_idx] / num_users
         data_passwords.append({"Password": user, "Accuracy": password_result})
     df = pd.DataFrame(data_passwords)
-    plt.figure(figsize=(14, 7))
+    plt.figure(figsize=(12, 6))
 
     ax = sns.barplot(
         data=df,
@@ -405,7 +410,7 @@ def plot_phone_ablation():
 
     df = pd.DataFrame(data)
     # 2. Create Plot
-    plt.figure(figsize=(14, 7))
+    plt.figure(figsize=(12, 6))
 
     ax1 = sns.barplot(
         data=df,
@@ -431,7 +436,7 @@ def plot_phone_ablation():
 
 def plot_sigma_ablation():
     videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3", "com11_Supording00", "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password", "com15_Romeo&Juliet101", "com16_#100Mildoller$!!"]
-    passwords = ["Myspace0", "Free2play", "Junglelov3", "Supording00", "Apocaliptic4", "MatrixGamer07", "1Word1password", "Romeo&Juliet101", "#100Mildoller$!!"]
+    passwords = ["8", "9", "10", "11", "12", "13", "14", "15"]
     users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     sigma_vals = ["0.25", "0.5", "0.75", "1.0"]
     conflated_ranks = [[] for _ in range(len(sigma_vals))]
@@ -461,17 +466,17 @@ def plot_sigma_ablation():
                 conflated_ranks[3].append(rank_to_bits(ranks_map4["conflated_rank"]))
                 all_passwords.append(password)
 
-    plt.figure(figsize=(18, 8))
-    data = {"passwords": all_passwords, r'$\sigma = 0.25$': conflated_ranks[1], r'$\sigma = 0.5$': conflated_ranks[0],
-            r'$\sigma = 0.75$': conflated_ranks[2], r'$\sigma = 1.0$': conflated_ranks[3]}
+    plt.figure(figsize=(12, 6))
+    data = {"passwords": all_passwords, r'$c = 0.25$': conflated_ranks[1], r'$c = 0.5$': conflated_ranks[0],
+            r'$c = 0.75$': conflated_ranks[2], r'$c = 1.0$': conflated_ranks[3]}
 
     df = pd.DataFrame(data)
     dfl = pd.melt(df, ['passwords'])
     ax1 = sns.pointplot(data=dfl, x="passwords", y="value", hue="variable",
-                        **POINTPLOT_KWARGS, linewidth=3.0)
+                        **POINTPLOT_KWARGS, linewidth=2.0)
 
     ax1.set_ylabel("Password Strength (Bits)")
-    ax1.set_xlabel("Password & Length")
+    ax1.set_xlabel("Password length")
     ax1.set_ylim(0, 105)
     ax1.legend(loc=legend_loc)
     _add_time_axis(ax1, 105)
@@ -542,7 +547,7 @@ def plot_angle_test():
 
 
 def plot_backspace_test():
-    scenarios = ["No backspace", "1 Backspace", "2 backspaces"]
+    scenarios = ["No backspace", "1 backspace", "2 backspaces"]
     dir_names = ["_com10_1Piece4You", "_1backspace_1Piecez4You", "_2backspace_1Piece4xzYou"]
     users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     videos = []
@@ -563,7 +568,7 @@ def plot_backspace_test():
 def plot_phone_test_common():
     videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3","com11_Supording00", "com12_Apocaliptic4",
               "com13_MatrixGamer07", "com14_1Word1password", "com15_Romeo&Juliet101", "com16_#100Mildoller$!!"]
-    passwords = ["8\nMyspace0", "9\nFree2play", "10\nJunglelov3", "11\nSupording00", "12\nApocaliptic4", "13\nMatrixGamer07", "14\n1Word1password", "15\nRomeo&Juliet101", "16\n#100Mildoller$!!"]
+    passwords = ["8", "9", "10", "11", "12", "13", "14", "15", "16"]
     users = ["p0", "p1"]
     phones = ["pixel", "iphone", "samsung"]
     parent_dir_name = "phone_tests"
@@ -577,7 +582,7 @@ def plot_phone_test_common():
 def plot_phone_test_generated():
     videos = ["gen8_9pkE!Bsy", "gen9_bSYjpP6i_", "gen10_@2tfb6XjhR", "gen11_yA#4a_SaZUx", "gen12_Py&$DGa3qWb6",
               "gen13_pZa$r59nPaBS5", "gen14_6Y_ttY9vybK8Pf", "gen15_7p5whefTpJ5_6&b","gen16_iLaE%!H&2wnoAtA!"]
-    passwords = ["8\n9pkE!Bsy", "9\nbSYjpP6i*", "10\n@2tfb6XjhR", "11\nyA#4a*SaZUx", "12\nPy&$DGa3qWb6", "13\npZa$r59nPaBS5", "14\n6Y*ttY9vybK8Pf", "15\n7p5whefTpJ5*6&b", "16\niLaE%!H&2wnoAtA!"]
+    passwords = ["8", "9", "10", "11", "12", "13", "14", "15", "16"]
     users = ["p0", "p1"]
     phones = ["pixel", "iphone", "samsung"]
     parent_dir_name = "phone_tests"
