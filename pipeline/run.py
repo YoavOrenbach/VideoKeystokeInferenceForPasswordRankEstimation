@@ -15,12 +15,12 @@ from pipeline.rank_password import compute_password_rank
 from pipeline.hand_tracking import collect_finger_data
 from pipeline.finger_tracking import track_fingers
 from pipeline.touch_estimator import estimate_touch_points, load_touch_data
-from pipeline.video_keystroke_probs import process_predicted_keystrokes
+from pipeline.video_keystroke_probs import create_video_keystroke_probs, handle_backspace
 
 
 def run_pipeline(video_path, password, data_dir, num_hands, fingertips, num_fingertips,
                  mediapipe_model_path, sam3_model_path, aprior_path, pesrank_trianed_path, esrank_b, esrank_gamma,
-                 distance, view, keyboard_type, post_process, use_sam_pts, use_mediapipe_backbone):
+                 distance, view, keyboard_type, post_process, use_sam_pts, gaussian_sigma_const):
     """
     Execute the full video keystroke inference pipeline end-to-end.
 
@@ -45,7 +45,7 @@ def run_pipeline(video_path, password, data_dir, num_hands, fingertips, num_fing
         keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
         post_process: If True, apply backspace post-processing to predicted keystrokes.
         use_sam_pts: If True, use SAM3 finger tracks; otherwise use MediaPipe points.
-        use_mediapipe_backbone: If True, anchor SAM3 detections to MediaPipe positions.
+        gaussian_sigma_const: Coefficient of the probability Gaussian.
     """
     if not os.path.exists(sam3_model_path):
         print("SAM3 model not found. Exiting...")
@@ -62,22 +62,23 @@ def run_pipeline(video_path, password, data_dir, num_hands, fingertips, num_fing
     collect_finger_data(video_path, data_path, fingertips, num_hands, mediapipe_model_path)
 
     # 3. Track fingers using SAM3 segmentation and custom finger tracking
-    track_fingers(video_path, data_path, fingertips, num_fingertips, view, distance, sam3_model_path, use_mediapipe_backbone)
+    track_fingers(video_path, data_path, fingertips, num_fingertips, view, distance, sam3_model_path)
 
     # 4. Estimate touch points
     estimate_touch_points(video_path, data_path, num_fingertips, view, use_sam_pts)
     typing_finger_data, keystroke_finger_data, all_peak_indices = load_touch_data(data_path)
 
-    # 5. Train keystroke classifier
+    # 5. Train ensemble and predict keystrokes
     models = train_ensemble(video_path, typing_finger_data, keystroke_finger_data, all_peak_indices)
-
-    # 6. Predict keystrokes
     inference_ensemble(models, video_path, data_path, typing_finger_data, keystroke_finger_data)
     all_predicted_keystrokes = load_predicted_keystrokes(data_path)
+	
+    # 6. Create per-key video probabilities for all keys
+    all_video_probs = create_video_keystroke_probs(data_path, typing_finger_data, all_predicted_keystrokes, view, distance, keyboard_type, gaussian_sigma_const)
 
     # 7. Perform post-processing to handle backspace presses
-    all_predicted_keystrokes = process_predicted_keystrokes(data_path, typing_finger_data, all_predicted_keystrokes, post_processing=post_process)
+    all_predicted_keystrokes, all_video_probs = handle_backspace(all_predicted_keystrokes, all_video_probs, post_process)
 
-    # 8. Compute password rank with video probabilities
-    compute_password_rank(typing_finger_data, all_predicted_keystrokes, password, aprior_path,
-                          pesrank_trianed_path, esrank_b, esrank_gamma, data_path, view, distance, keyboard_type)
+    # 8. Compute password rank with video and a-priori probabilities
+    compute_password_rank(data_path, all_predicted_keystrokes, all_video_probs, password, aprior_path,
+                          pesrank_trianed_path, esrank_b, esrank_gamma, keyboard_type)

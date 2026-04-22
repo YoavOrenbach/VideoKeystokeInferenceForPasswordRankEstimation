@@ -37,6 +37,8 @@ class KeyboardLayout(ABC):
         self.row_y_positions = []  # Index of row for each key
         self.key_counts = {}
         self.aspect_ratio = 0.4  # Default, can be overridden
+        self.kw = 0.095
+        self.kh = 0.09
         self.use_gboard = use_gboard
         self.use_apple = use_apple
         self.use_samsung = use_samsung

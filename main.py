@@ -10,7 +10,7 @@ def parse_args():
     parser.add_argument("--password", type=str, default="Supording00", help="Password")
     parser.add_argument("--data-dir", type=str, default="evaluation/data", help="Directory for data output")
     parser.add_argument("--num-hands", type=int, default=2, help="Number of hands to track")
-    parser.add_argument("--fingertips", type=str, nargs="+", default=["thumb"], choices=["thumb", "index", "middle", "ring", "pinky"], help="List of fingertips to track")
+    parser.add_argument("--fingertips", type=str, nargs="+", default=["thumb", "index"], choices=["thumb", "index", "middle", "ring", "pinky"], help="List of fingertips to track")
     parser.add_argument("--mediapipe-model-path", type=str, default="utils/hand_landmarker.task", help="Path to mediapipe model")
     parser.add_argument("--sam3-model-path", type=str, default="utils/sam3.pt", help="Path to SAM3 model")
     parser.add_argument("--aprior-path", type=str, default="utils/a_prior_probs/aprior_probs_data_weakpass_4.pkl", help="Path to aprior probability distribution")
@@ -22,8 +22,7 @@ def parse_args():
     parser.add_argument("--keyboard-type", type=str, default="gboard", choices=["gboard", "apple", "samsung"], help="Keyboard type")
     parser.add_argument("--post-process", action="store_true", default=True, help="Enable post-processing")
     parser.add_argument("--use-sam-pts", action="store_true", default=True, help="Use SAM points (not mediapipe points)")
-    parser.add_argument("--use-mediapipe-backbone", action="store_true", default=True, help="Use MediaPipe backbone instead of only sam")
-
+    parser.add_argument("--gaussian-sigma-const", action="store_true", default=0.5, help="Coefficient of the Gaussian sigma probability")
     return parser.parse_args()
 
 
@@ -32,7 +31,7 @@ def main():
     num_fingertips = args.num_hands * len(args.fingertips)
     run_pipeline(args.video_path, args.password, args.data_dir, args.num_hands, args.fingertips, num_fingertips,
                  args.mediapipe_model_path, args.sam3_model_path, args.aprior_path, args.pesrank_trianed_path, args.esrank_b, args.esrank_gamma,
-                 args.distance, args.view, args.keyboard_type, args.post_process, args.use_sam_pts, args.use_mediapipe_backbone)
+                 args.distance, args.view, args.keyboard_type, args.post_process, args.use_sam_pts, args.gaussian_sigma_const)
 
 
 if __name__ == '__main__':

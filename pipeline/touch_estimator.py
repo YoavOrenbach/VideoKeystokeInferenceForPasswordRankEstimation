@@ -10,7 +10,7 @@ import pandas as pd
 from pipeline.keyboard_tracker import load_corners_numpy
 
 FINGER_DATA_DIR = "finger_data"
-SCREEN_FINGER_EPS = 25
+SCREEN_FINGER_EPS = 10
 PROM_THL = 10
 
 
@@ -293,11 +293,25 @@ def estimate_touch_points(video_path, data_path, num_fingers, view="front", use_
                 for finger_idx, point in enumerate(points):
                     finger_tracks[finger_idx].append(point)
 
-    interpolated_tracks = interpolate_tracks(finger_tracks)
-    filtered_tracks = {tid: pts for tid, pts in interpolated_tracks.items() if pts.count(None) < int(len(pts) / 2)}
-    all_finger_data = np.array([pts for pts in filtered_tracks.values()])
-    typing_finger_data = find_typing_candidates_spatial(all_finger_data)
-    keystroke_finger_data, all_peak_indices = find_keypress_peaks(typing_finger_data, data_path, view)
+    filtered_tracks = {tid: pts for tid, pts in finger_tracks.items() if
+                       (pts.count(None) < int(len(pts) / 2) and pts.count((None, None)) < int(len(pts) / 2))}
+    interpolated_tracks = interpolate_tracks(filtered_tracks)
+    all_finger_data = np.array([pts for pts in interpolated_tracks.values()])
+    keystroke_finger_data_raw, all_peak_indices_raw = find_keypress_peaks(all_finger_data, data_path, view)
+
+    # Determine which original finger indices actually produced keystrokes and
+    # remap them to a compact 0..N-1 range so the network sees clean indices.
+    typing_original_indices = sorted(set(orig for orig, _ in keystroke_finger_data_raw))
+    index_map = {orig: new for new, orig in enumerate(typing_original_indices)}
+    typing_finger_data = all_finger_data[typing_original_indices]
+    keystroke_finger_data = [(index_map[orig], frame) for orig, frame in keystroke_finger_data_raw]
+
+    # Keep only peaks that belong to a typing finger, with remapped indices.
+    all_peak_indices = [
+        {**p, 'finger': index_map[p['finger']]}
+        for p in all_peak_indices_raw
+        if p['finger'] in index_map
+    ]
 
     print(f"GMM finger keystrokes: {keystroke_finger_data}")
 

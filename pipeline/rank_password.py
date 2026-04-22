@@ -13,13 +13,14 @@ of both. Results are saved to <data_path>/ranks/ranks_map.pkl.
 import pickle
 import os
 import numpy as np
+import math
 from PESrank import PESrank
-from pipeline.video_keystroke_probs import create_video_keystroke_probs, load_video_probs
+from pipeline.video_keystroke_probs import save_attack_video_prob, load_video_probs
 from pipeline.aprior_password_probs import convert_password_to_typed_password, load_aprior_probs_dist, initialize_keyboard_layouts
 
 OUT_DIR_PATH = "ranks"
 MAX_RANK = 10e31  # More than 100 bits uncrackable
-
+GUESSES_PER_SECOND = 1e10
 
 def dict_to_vector(prob_dict, token_to_idx, num_tokens):
     """
@@ -78,8 +79,7 @@ def norm_and_sort_matrix(prob_matrix):
     return prob_matrix
 
 
-def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password, aprior_path, pesrank_path, b, gamma,
-                          data_path, view="front", distance="close", keyboard_type="gboard"):
+def compute_password_rank(data_path, all_predicted_keystrokes, all_video_probs, password, aprior_path, pesrank_path, b, gamma, keyboard_type="gboard"):
     """
     Compute and save prior, video, and conflated password rank estimates.
 
@@ -126,15 +126,14 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
         print("Invalid video password length - attack has failed!")
         return
 
-    # 4. Compute video probabilities of the typed password
-    predicted_keystrokes = all_predicted_keystrokes[typed_password_len]
-    create_video_keystroke_probs(data_path, typing_finger_data, predicted_keystrokes, view, distance, keyboard_type)
+    # 4. Get video probabilities of the typed password
+    save_attack_video_prob(data_path, typed_password_len, all_video_probs)
+    video_probs = load_video_probs(data_path)
 
     # 5. Get pre-computed A-prior probabilities and the video probabilities for the typed password
     aprior_probs = aprior_probs_dist[typed_password_len].password_keys_dicts
-    video_probs = load_video_probs(data_path)
 
-    # 6. Get video matrix and conflate video with a-prior probabilities
+    # 6. Create distribution matrices and conflate video with a-prior probabilities
     video_matrix = distribution_to_matrix(video_probs, token_to_idx, num_tokens)
     aprior_matrix = distribution_to_matrix(aprior_probs, token_to_idx, num_tokens)
     conflated_matrix = aprior_matrix * video_matrix
@@ -161,7 +160,14 @@ def compute_password_rank(typing_finger_data, all_predicted_keystrokes, password
     # Multiply the ranks by the length of all_predicted_keystrokes to account for multi-password length attacks
     video_rank *= len(all_predicted_keystrokes)
     conflated_rank *= len(all_predicted_keystrokes)
-    print(f"PESRank: {pesrank}, prior rank {aprior_rank}, video rank {video_rank}, conflated rank: {conflated_rank}")
+
+    print("\n" + "=" * 60)
+    print("Attack results:")
+    print("=" * 60)
+    print(f"| Rank             | Prior: {aprior_rank} | Video: {video_rank} | Conflated: {conflated_rank} |")
+    print(f"| Bits             | Prior: {math.log2(aprior_rank)} | Video: {math.log2(video_rank)} | Conflated: {math.log2(conflated_rank)}")
+    print(f"| Crack time [sec] | Prior: {aprior_rank/GUESSES_PER_SECOND} | Video: {video_rank/GUESSES_PER_SECOND} | Conflated: {conflated_rank/GUESSES_PER_SECOND}")
+    print("=" * 60 + "\n")
 
     ranks_map = {"pes_rank": pesrank, "prior_rank": aprior_rank, "video_rank": video_rank, "conflated_rank": conflated_rank}
     with open(f'{output_dir}/ranks_map.pkl', 'wb') as f:

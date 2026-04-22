@@ -24,18 +24,11 @@ from typing import List, Tuple, Dict, Optional
 from collections import defaultdict
 from ultralytics.models.sam import SAM3VideoSemanticPredictor
 from scipy.optimize import linear_sum_assignment
-from pipeline.keyboard_tracker import load_corners_numpy
 
 FINGER_DATA_DIR = "finger_data"
 CONF_THL = 0.7
 IOU_THL = 0.5
-PROMPTS = {
-            'thumb': 'thumb fingers',
-            'index': 'index fingers',
-            'middle': 'middle fingers',
-            'ring': 'ring fingers',
-            'pinky': 'pinky fingers'
-        }
+PROMPTS = ["fingers"]
 MAX_OPTICAL_FLOW_FRAMES = 100
 
 
@@ -253,6 +246,120 @@ def boxes_overlap(box1, box2):
     )
 
 
+def calculate_bbox_iou(box1, box2) -> float:
+    """Calculate Intersection over Union between two bounding boxes (xyxy format)."""
+    x1a, y1a, x2a, y2a = box1
+    x1b, y1b, x2b, y2b = box2
+
+    inter_x1 = max(x1a, x1b)
+    inter_y1 = max(y1a, y1b)
+    inter_x2 = min(x2a, x2b)
+    inter_y2 = min(y2a, y2b)
+
+    inter_w = max(0.0, inter_x2 - inter_x1)
+    inter_h = max(0.0, inter_y2 - inter_y1)
+    intersection = inter_w * inter_h
+
+    area_a = (x2a - x1a) * (y2a - y1a)
+    area_b = (x2b - x1b) * (y2b - y1b)
+    union = area_a + area_b - intersection
+
+    if union == 0:
+        return 0.0
+    return intersection / union
+
+
+def is_same_finger_bbox(box1, box2, iou_threshold: float = IOU_THL) -> bool:
+    """
+    Return True if two bounding boxes likely belong to the same finger.
+
+    Two conditions are checked (either is sufficient):
+    1. Bbox IoU > iou_threshold  — significant mutual overlap.
+    2. One box's four corners are all within the other (exact containment).
+       Standard IoU misses this case because the union is dominated by the
+       larger box, keeping the ratio low even when the smaller detection is
+       entirely redundant.
+
+    The caller should keep whichever detection has higher confidence (already
+    handled by the greedy confidence-sorted loop in deduplicate_masks).
+    """
+    x1a, y1a, x2a, y2a = box1
+    x1b, y1b, x2b, y2b = box2
+
+    inter_x1 = max(x1a, x1b)
+    inter_y1 = max(y1a, y1b)
+    inter_x2 = min(x2a, x2b)
+    inter_y2 = min(y2a, y2b)
+
+    inter_w = max(0.0, inter_x2 - inter_x1)
+    inter_h = max(0.0, inter_y2 - inter_y1)
+    intersection = inter_w * inter_h
+
+    if intersection == 0.0:
+        return False
+
+    area_a = (x2a - x1a) * (y2a - y1a)
+    area_b = (x2b - x1b) * (y2b - y1b)
+    union = area_a + area_b - intersection
+
+    if union > 0 and intersection / union > iou_threshold:
+        return True
+
+    # Containment check: if 80%+ of the smaller box lies inside the larger box
+    # they are the same finger even when exact containment doesn't hold.
+    min_area = min(area_a, area_b)
+    if min_area > 0 and intersection / min_area > 0.8:
+        return True
+
+    return False
+
+
+def deduplicate_masks(masks: np.ndarray, bboxes: np.ndarray, confidences: np.ndarray,
+                      iou_threshold: float = IOU_THL) -> Tuple[List[int], np.ndarray]:
+    """
+    Deduplicate same-finger detections and merge their pixel masks.
+
+    SAM3 partitions pixels without overlap between masks, so pixel-level IoU
+    is always 0 for distinct masks.  Bounding-box IoU / containment is used to
+    identify duplicates instead.  When two detections are deemed the same finger,
+    their pixel masks are OR-merged so the combined mask covers the full finger.
+    The representative index (highest confidence) is kept for bbox / track-id
+    purposes.
+
+    Args:
+        masks: Array of shape (N, H, W)
+        bboxes: Array of shape (N, 4) in xyxy format
+        confidences: Array of shape (N,)
+        iou_threshold: Bbox IoU above which two detections are the same finger
+
+    Returns:
+        kept_indices: index of the highest-confidence detection per finger group
+        merged_masks: array of shape (G, H, W) with one OR-merged mask per group
+    """
+    if len(bboxes) == 0:
+        return [], np.empty((0,) + masks.shape[1:], dtype=masks.dtype)
+
+    sorted_indices = np.argsort(confidences)[::-1]
+    kept: List[int] = []
+    merged: List[np.ndarray] = []
+
+    for idx in sorted_indices:
+        matched_group = None
+        for g, kept_idx in enumerate(kept):
+            if is_same_finger_bbox(bboxes[idx], bboxes[kept_idx], iou_threshold):
+                matched_group = g
+                break
+
+        if matched_group is None:
+            kept.append(idx)
+            merged.append(masks[idx].copy())
+        else:
+            # OR-merge into the existing group's mask
+            merged[matched_group] = np.logical_or(merged[matched_group], masks[idx])
+
+    return kept, np.array(merged)
+
+
 def select_top_non_overlapping_masks(masks: np.ndarray,bboxes: np.ndarray, confidences: np.ndarray, num_expected: int) -> Tuple[List[int], List[float]]:
     """
     Select top N non-overlapping masks based on confidence
@@ -330,74 +437,6 @@ def extract_touch_point(mask: np.ndarray) -> Optional[Tuple[int, int]]:
     return (touch_x, touch_y)
 
 
-def extract_closest_point_to_screen(mask: np.ndarray,
-                                    screen_corners: np.ndarray,
-                                    k_candidates: int = 15) -> Optional[Tuple[int, int]]:
-    """
-    Extracts the point on the finger mask that is closest to (or deepest inside)
-    the smartphone screen polygon.
-
-    Args:
-        mask: Binary mask of the finger (uint8 or boolean).
-        screen_corners: Numpy array of shape (4, 2) containing the (x, y)
-                        coordinates of the screen corners.
-
-    Returns:
-        (x, y) coordinates of the fingertip, or (None, None) if extraction fails.
-    """
-    if mask is None or not mask.any():
-        return None, None
-
-    # 1. Extract the contour of the finger mask
-    # We only check the boundary points to save computation time
-    mask_uint8 = mask.astype(np.uint8)
-    contours, _ = cv2.findContours(mask_uint8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-
-    if not contours:
-        return None, None
-
-    c = max(contours, key=cv2.contourArea)
-    pts = c.squeeze()  # Shape: (N, 2)
-
-    if pts.ndim == 1:
-        pts = np.expand_dims(pts, axis=0)
-
-    # 2. Vectorized Pre-filter: Distance to Screen Centroid
-    # Calculate the center point of the screen (mean of the 4 corners)
-    screen_center = np.mean(screen_corners, axis=0)  # Shape: (2,)
-
-    # Vectorized squared distance from ALL contour points to the screen center instantly.
-    # We use squared distance to save the CPU from computing square roots.
-    dists_to_center = np.sum((pts - screen_center) ** 2, axis=1)
-
-    # 3. Isolate the subset of candidate points
-    # np.argpartition is O(N) and much faster than np.argsort which is O(N log N)
-    k = min(k_candidates, len(pts))
-    candidate_indices = np.argpartition(dists_to_center, k - 1)[:k]
-    candidate_points = pts[candidate_indices]
-
-    # 4. Exact Polygon Test only on the small subset
-    screen_polygon = np.array(screen_corners, dtype=np.float32)
-    distances = np.zeros(k, dtype=np.float32)
-
-    for i, pt in enumerate(candidate_points):
-        pt_tuple = (float(pt[0]), float(pt[1]))
-        distances[i] = cv2.pointPolygonTest(screen_polygon, pt_tuple, measureDist=True)
-
-    # 4. Find the max distance and average the nearby points
-    max_dist = np.max(distances)
-
-    # Create a boolean mask for points within 'dist_threshold' of the maximum
-    near_max_mask = distances >= (max_dist - 2)
-    best_points = candidate_points[near_max_mask]
-
-    # Average the X and Y coordinates of the best points
-    touch_x = int(np.mean(best_points[:, 0]))
-    touch_y = int(np.mean(best_points[:, 1]))
-
-    return touch_x, touch_y
-
-
 def calculate_distance(point1: Tuple[int, int], point2: Tuple[int, int]) -> float:
     """Calculate Euclidean distance between two points"""
     return np.sqrt((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2)
@@ -421,6 +460,8 @@ def find_closest_points(frame_points, mediapipe_points):
     closest_tracks = set()
     current_frame_points = []
     for point in mediapipe_points:
+        if point is None:
+            continue
         min_dist = np.inf
         closest_point = None
         for track_id in frame_points:
@@ -438,7 +479,7 @@ def find_closest_points(frame_points, mediapipe_points):
 
 
 def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb', 'index'], num_fingers: int = 2,
-                  view="front", distance="close", sam3_model_path="sam3.pt", use_mediapipe_backbone=True ,save_video=True) -> dict[int, List]:
+                  view="front", distance="close", sam3_model_path="sam3.pt", save_video=True) -> dict[int, List]:
     """
     Track fingertips in video using SAM3 semantic segmentation
 
@@ -453,20 +494,11 @@ def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb'
     output_dir = os.path.join(data_path, FINGER_DATA_DIR)
     os.makedirs(output_dir, exist_ok=True)
 
-    # Calculate expected number of detections per frame
-    num_expected = num_fingers
-    loaded_corners, _ = load_corners_numpy(data_path)
-
     print(f"Tracking {num_fingers} fingers")
     print(f"Fingers to track: {fingers}")
 
     # Build semantic prompts
-    prompts = [PROMPTS[finger] for finger in fingers if finger in PROMPTS]
-
-    if not prompts:
-        raise ValueError(f"No valid finger types. Choose from: {list(PROMPTS.keys())}")
-    elif len(prompts) == 1:
-        prompts = prompts[0]
+    prompts = PROMPTS
 
     print(f"Using semantic prompts: {prompts}")
 
@@ -534,30 +566,21 @@ def track_fingers(video_path: str, data_path: str, fingers: List[str] = ['thumb'
                 # If no tracking IDs, use indices
                 track_ids = np.arange(len(masks))
 
-            if use_mediapipe_backbone:
-                frame_points = {}
-                for idx in range(len(masks)):
-                    mask = masks[idx].astype(bool)
-                    touch_point = extract_closest_point_to_screen(mask, loaded_corners[frame_idx])
-                    track_id = int(track_ids[idx])
-                    if touch_point != (None, None):
-                        frame_points[track_id] = (touch_point[0], touch_point[1])
+            # Deduplicate same-finger detections and merge their masks so
+            # the touch point is extracted from the full finger coverage.
+            bboxes = result.boxes.xyxy.cpu().numpy()
+            unique_indices, merged_masks = deduplicate_masks(masks, bboxes, confidences)
 
-                current_frame_points = find_closest_points(frame_points, mediapipe_points_by_frame[frame_idx])
-                slot_manager.update(current_frame_points, gray_frame)
-            else:
-                # Select top non-overlapping masks
-                bboxes = result.boxes.xyxy.cpu().numpy()
-                selected_indices, selected_confs = select_top_non_overlapping_masks(masks, bboxes, confidences,num_expected)
+            frame_points = {}
+            for i, idx in enumerate(unique_indices):
+                mask = merged_masks[i].astype(bool)
+                touch_point = extract_touch_point(mask)
+                track_id = int(track_ids[idx])
+                if touch_point != (None, None):
+                    frame_points[track_id] = (touch_point[0], touch_point[1])
 
-                # Extract touch points from selected masks
-                for idx, conf in zip(selected_indices, selected_confs):
-                    mask = masks[idx].astype(bool)
-                    touch_point = extract_closest_point_to_screen(mask, loaded_corners[frame_idx])
-                    track_id = int(track_ids[idx])
-                    current_frame_points.append((touch_point[0], touch_point[1], track_id))
-
-                slot_manager.update(current_frame_points, gray_frame)
+            current_frame_points = find_closest_points(frame_points, mediapipe_points_by_frame[frame_idx])
+            slot_manager.update(current_frame_points, gray_frame)
 
         frame_count = frame_idx + 1
 
