@@ -3,9 +3,12 @@ run.py
 ------
 Orchestrates the full video keystroke inference pipeline.
 
-Calls each stage in sequence: smartphone tracking → hand tracking →
-finger segmentation → touch estimation → keystroke classification →
-post-processing → video probability mapping → password rank computation.
+Calls each stage in sequence: smartphone tracking → initial hand tracking
+(MediaPipe + optical flow) → sub-pixel finger tracking (SAM3 + slot tracker) →
+touch estimation → keystroke classification (R3D-18 ensemble) →
+video probability mapping → backspace post-processing → password rank
+computation. Intermediate results are cached per-video under <data_dir> so
+individual stages can be re-run without reprocessing earlier ones.
 """
 
 import os

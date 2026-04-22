@@ -1,3 +1,22 @@
+"""
+video_keystroke_probs.py
+------------------------
+Maps predicted keystroke events to per-key probability distributions.
+
+For each keystroke, the tracked screen corners and fingertip position are used
+to (i) dynamically estimate the keyboard region inside the phone, (ii) warp the
+touch point into a normalized keyboard template via homography, and (iii) assign
+each key a probability equal to the integral of an anisotropic Gaussian,
+centered at the touch point, over that key's bounding box. Probabilities are
+marginalized across the four QWERTY layout states (lowercase, uppercase,
+numbers/symbols, symbols+shift) according to the keystroke index, then
+normalized.
+
+Also handles backspace post-processing, which prunes keystroke~j and
+keystroke~j-1 whenever the backspace key lands in the top-5 of keystroke~j's
+distribution.
+"""
+
 import copy
 import os, json
 import numpy as np
@@ -21,14 +40,25 @@ class VideoKeystrokeProbs:
 
     For each detected keystroke, the screen corners are used to compute a
     homography that projects the touch point into normalized keyboard space.
-    A Gaussian integral over each key's bounding box (parameterized by SIGMA_X
-    and SIGMA_Y) then gives the probability that the touch corresponded to that
-    key. Probabilities are marginalized over all applicable keyboard layouts
-    (QWERTY, QWERTY+Shift, Numbers/Symbols, Symbols+Shift) and normalized.
+    A Gaussian integral over each key's bounding box (parameterized by
+    sigma_x = gaussian_sigma_const * key_width and
+    sigma_y = gaussian_sigma_const * key_height) then gives the probability
+    that the touch corresponded to that key. Probabilities are marginalized
+    over the applicable keyboard layouts (QWERTY, QWERTY+Shift, Numbers/Symbols,
+    Symbols+Shift) — see _compute_key_probabilities for the per-keystroke
+    layout-selection rule — and normalized to sum to 1.
 
     Keyboard area estimation (start_kbd_ratio / end_kbd_ratio) can be set
     dynamically via set_keybaord_ratios() based on the observed touch positions,
     or left at the default values from START_RATIO / END_RATIO.
+
+    Args:
+        use_gboard, use_apple, use_samsung: Which keyboard template to load.
+        start_ratio, end_ratio: If both given, override the default keyboard
+            extent ratios; otherwise START_RATIO / END_RATIO are used and may be
+            overwritten later by set_keybaord_ratios().
+        gaussian_sigma_const: Coefficient that scales the touch-Gaussian sigma
+            relative to the normalized key width/height.
     """
     def __init__(self, use_gboard=True, use_apple=False, use_samsung=False, start_ratio=None, end_ratio=None, gaussian_sigma_const=0.5):
 
@@ -127,9 +157,21 @@ class VideoKeystrokeProbs:
             key_size: Tuple[float, float],
     ) -> float:
         """
-        Integrate exp(-(dx/sigma_x)² /2 - (dy/sigma_y)²/2) over the key's bounding box,
-        where sigma_x, sigma_y scale with key size — consistent with the original Gaussian.
-        The sqrt(pi/2) * sigma scaling factors are omitted since we normalize anyway.
+        Closed-form integral of an anisotropic Gaussian over a key's bounding box.
+
+        The Gaussian is separable, so the double integral factorizes into the
+        product of two 1D integrals, each expressible via the error function
+        (see Eq.~\\ref{eq:key_erf} in the paper). The sqrt(pi/2) * sigma scaling
+        factors are omitted because the resulting per-key scores are
+        renormalized to a proper distribution by the caller.
+
+        Args:
+            touch_point: (X, Y) of the homography-warped touch in normalized space.
+            key_center: (cx, cy) of the key centroid in normalized space.
+            key_size: (w, h) key bounding-box dimensions in normalized space.
+
+        Returns:
+            Unnormalized probability mass assigned to this key.
         """
         X, Y = touch_point
         cx, cy = key_center
@@ -147,10 +189,26 @@ class VideoKeystrokeProbs:
 
     def _compute_key_probabilities(self, touch_point: Tuple[float, float], touch_number: int):
         """
-        Compute probability distribution using anisotropic Gaussian
+        Compute a normalized per-key probability distribution for a single touch.
 
-        Enhanced version: handles cases where touch may be outside keyboard
-        by redistributing probability more evenly when uncertainty is high
+        The set of considered layouts grows with the keystroke index, reflecting
+        which keyboard states are reachable at that point in the password:
+          - touch_number == 1: lowercase QWERTY only.
+          - touch_number == 2: lowercase, uppercase (QWERTY+Shift), and numbers/symbols.
+          - touch_number >= 3: all four layouts.
+        For each considered layout, every key's unnormalized mass is computed
+        via _key_probability_integral. Keys that appear more than once in a
+        layout (e.g., Shift) are split uniformly across duplicates. Masses are
+        summed per key label across layouts (marginalization) and the resulting
+        distribution is normalized to sum to 1; if no key received any mass,
+        a uniform distribution is returned.
+
+        Args:
+            touch_point: (X, Y) touch coordinates in normalized keyboard space.
+            touch_number: 1-based keystroke index within the password.
+
+        Returns:
+            dict mapping key label → probability.
         """
         probabilities = defaultdict(float)
 
@@ -187,14 +245,22 @@ class VideoKeystrokeProbs:
 
     def get_touch_point_key_probs(self, screen_corners: np.ndarray, touch_point: Tuple[float, float], touch_number: int) -> Dict:
         """
-        Detect key press and optionally add to history for refinement
+        Compute the per-key probability distribution for a single touch.
+
+        Estimates keyboard corners from the current screen quadrilateral,
+        builds the homography to the normalized keyboard template, warps the
+        touch point, records it for subsequent ratio estimation, and then
+        computes the per-key distribution. Also appends the warped point to
+        self.keystrokes_pts.
 
         Args:
-            screen_corners: 4x2 array of screen corners
-            touch_point: (x, y) pixel coordinates
+            screen_corners: 4x2 array [top_left, top_right, bottom_right, bottom_left].
+            touch_point: (x, y) pixel coordinates in the original frame.
+            touch_number: 1-based keystroke index within the password (controls
+                which layouts are considered; see _compute_key_probabilities).
 
         Returns:
-            List of (key_label, probability) tuples
+            dict mapping key label → probability, sorted in descending order.
         """
 
         # Get keyboard corners
@@ -217,6 +283,7 @@ class VideoKeystrokeProbs:
         return sorted_probs
 
     def get_keystrokes(self):
+        """Return the list of homography-warped touch points recorded so far."""
         return self.keystrokes_pts
 
     def set_keybaord_ratios(self, typing_finger_data, predicted_keystrokes, loaded_corners, view, distance):
@@ -295,6 +362,18 @@ def x_on_line(x1, y1, x2, y2, y3):
 
 
 def get_used_keyboards(keyboard_type):
+    """
+    Map a keyboard_type string to the (gboard, apple, samsung) activation flags.
+
+    An unrecognized value activates all three, which the downstream layouts
+    can use as a fallback combined template.
+
+    Args:
+        keyboard_type: One of "gboard", "apple", "samsung".
+
+    Returns:
+        (use_gboard, use_apple, use_samsung) tuple of bools.
+    """
     if keyboard_type == "gboard":
         use_gboard = True
         use_apple = False
@@ -317,9 +396,32 @@ def get_used_keyboards(keyboard_type):
 
 def create_video_keystroke_probs(data_path, typing_finger_data, all_predicted_keystrokes,
                                  view="front", distance="close", keyboard_type="gboard", gaussian_sigma_const=0.5):
+    """
+    Compute per-keystroke probability distributions for every candidate keystroke count.
+
+    For each entry in all_predicted_keystrokes (one list per candidate
+    keystroke-count threshold from Step~5 of the pipeline), the predicted
+    keystrokes are sorted chronologically, the keyboard region is
+    re-estimated from the observed touch points, and per-key probabilities
+    are computed for every touch via VideoKeystrokeProbs.
+
+    Args:
+        data_path: Root directory for this video's output data.
+        typing_finger_data: np.ndarray of shape (num_fingers, num_frames, 2).
+        all_predicted_keystrokes: Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+        view: Camera orientation — "front", "side", or "angle".
+        distance: Camera distance — "close", "far", or "very far".
+        keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
+        gaussian_sigma_const: Coefficient scaling the touch-Gaussian sigma
+            relative to the normalized key width/height.
+
+    Returns:
+        Dict {num_touches: [per_touch_probability_dict, ...]} mirroring the
+        structure of all_predicted_keystrokes.
+    """
     loaded_corners, loaded_metadata = load_corners_numpy(data_path)
     use_gboard, use_apple, use_samsung = get_used_keyboards(keyboard_type)
-    video_keystroke_probs = VideoKeystrokeProbs(use_gboard, use_apple, use_samsung, gaussian_sigma_const)
+    video_keystroke_probs = VideoKeystrokeProbs(use_gboard, use_apple, use_samsung, gaussian_sigma_const=gaussian_sigma_const)
     all_video_probs = {}
     for keystrokes_len, predicted_keystrokes in all_predicted_keystrokes.items():
         video_probs = []
@@ -327,19 +429,40 @@ def create_video_keystroke_probs(data_path, typing_finger_data, all_predicted_ke
         # Estimate keyboard position dynamically using phone minimum and maximum ratios in comparison to the touch points
         if view != "angle":
             video_keystroke_probs.set_keybaord_ratios(typing_finger_data, predicted_keystrokes, loaded_corners, view, distance)
-            touch_number = 1
-            for finger_idx, frame_idx in predicted_keystrokes:
-                screen_corners = loaded_corners[frame_idx]
-                (x, y) = typing_finger_data[finger_idx][frame_idx]
-                probs = video_keystroke_probs.get_touch_point_key_probs(screen_corners, (x, y), touch_number)
-                video_probs.append(probs)
-                touch_number += 1
+        touch_number = 1
+        for finger_idx, frame_idx in predicted_keystrokes:
+            screen_corners = loaded_corners[frame_idx]
+            (x, y) = typing_finger_data[finger_idx][frame_idx]
+            probs = video_keystroke_probs.get_touch_point_key_probs(screen_corners, (x, y), touch_number)
+            video_probs.append(probs)
+            touch_number += 1
         all_video_probs[keystrokes_len] = video_probs
 
     return all_video_probs
 
 
 def handle_backspace(all_predicted_keystrokes, all_video_probs, post_processing=True):
+    """
+    Detect likely backspace presses and produce a corrected keystroke sequence.
+
+    For every candidate keystroke-count list, iterate through the per-touch
+    probability dicts in order. Whenever the backspace key (⌫) appears among
+    the top-5 most-probable keys for touch~j (j > 0), interpret it as the
+    user erasing the previous character: drop both touch~j (the backspace
+    itself) and touch~j-1 (the erroneous character). The resulting shorter
+    sequence is added as a NEW entry in the returned dicts under the
+    length-after-correction key, preserving the originals so downstream
+    code can run parallel attacks over both variants.
+
+    Args:
+        all_predicted_keystrokes: Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+        all_video_probs: Dict {num_touches: [per_touch_probability_dict, ...]}.
+        post_processing: If False, return the inputs unchanged.
+
+    Returns:
+        (processed_predicted_keystrokes, processed_video_probs) — both dicts,
+        extended (not replaced) with backspace-corrected variants.
+    """
     if not post_processing:
         return all_predicted_keystrokes, all_video_probs
 
@@ -369,6 +492,15 @@ def handle_backspace(all_predicted_keystrokes, all_video_probs, post_processing=
 
 
 def save_attack_video_prob(data_path, typed_password_len, all_video_probs):
+    """
+    Persist the video probability distributions for the matching password length.
+
+    Args:
+        data_path: Root directory for this video's output data.
+        typed_password_len: The true typed-sequence length; used as a key into
+            all_video_probs.
+        all_video_probs: Dict {num_touches: [per_touch_probability_dict, ...]}.
+    """
     output_dir = os.path.join(data_path, VIDEO_PROBS_DIR)
     password_video_probs = all_video_probs[typed_password_len]
     with open(f"{output_dir}/video_probs_data.json", "w") as f:

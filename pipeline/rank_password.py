@@ -84,25 +84,35 @@ def compute_password_rank(data_path, all_predicted_keystrokes, all_video_probs, 
     Compute and save prior, video, and conflated password rank estimates.
 
     Steps:
-      1. Selects the predicted keystroke sequence whose length matches the typed
-         password (accounting for layout-switch keys such as ?123 and SHIFT).
-      2. Computes per-keystroke key probability distributions from the video.
-      3. Loads the a-priori distribution and constructs probability matrices.
-      4. Conflates prior and video matrices by element-wise multiplication.
-      5. Runs ESrank on all three matrices to produce rank estimates.
-      6. Saves results to <data_path>/ranks/ranks_map.pkl.
+      1. (Optional) If a trained PESrank model path is provided, compute a
+         PESrank-based rank; otherwise record MAX_RANK as a placeholder.
+      2. Load the a-priori distribution and convert the plaintext password
+         into the typed-sequence form (expanding shifts and layout switches).
+         If the resulting length is absent from either the a-priori
+         distribution or the predicted keystrokes, abort the attack.
+      3. Persist the matching-length entry of all_video_probs and reload it
+         to obtain per-keystroke video probability dicts.
+      4. Build (L, V) probability matrices for both the video and a-priori
+         distributions and conflate them by element-wise multiplication
+         followed by row-normalization.
+      5. Compute the true-password likelihood under each matrix, then sort
+         each matrix row in descending order as ESrank requires.
+      6. Invoke ESrank to obtain prior, video, and conflated ranks. Multiply
+         the video and conflated ranks by the number of parallel candidate
+         keystroke-count variants to reflect the cost of the attacker's
+         length uncertainty.
+      7. Log bits and crack time, and save a ranks dict to
+         <data_path>/ranks/ranks_map.pkl.
 
     Args:
-        typing_finger_data: np.ndarray (num_fingers, num_frames, 2).
+        data_path: Root directory for this video's output data.
         all_predicted_keystrokes: Dict {num_touches: [(finger_idx, frame_idx), ...]}.
+        all_video_probs: Dict {num_touches: [per_touch_probability_dict, ...]}.
         password: The plaintext password string being evaluated.
         aprior_path: Path to the pre-computed a-priori distribution .pkl file.
         pesrank_path: Path to a trained PESrank model (empty string to skip).
         b: B parameter for the ESrank algorithm.
         gamma: Gamma parameter for the ESrank algorithm.
-        data_path: Root directory for this video's output data.
-        view: Camera orientation — "front", "side", or "angle".
-        distance: Camera distance — "close", "far", or "very far".
         keyboard_type: Keyboard variant — "gboard", "apple", or "samsung".
     """
     # 1. Prepare directory to save rank results
