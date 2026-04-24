@@ -222,53 +222,6 @@ class FingerSlotTracker:
         return [p for p in self.current_positions if p is not None]
 
 
-def calculate_mask_iou(mask1: np.ndarray, mask2: np.ndarray) -> float:
-    """Calculate Intersection over Union between two masks"""
-    intersection = np.logical_and(mask1, mask2).sum()
-    union = np.logical_or(mask1, mask2).sum()
-    overlap = np.any(np.logical_and(mask1, mask2))
-
-    if union == 0:
-        return 0.0
-    return intersection / union
-
-
-def boxes_overlap(box1, box2):
-    """Return True if two axis-aligned bounding boxes overlap."""
-    x1a, y1a, x2a, y2a = box1
-    x1b, y1b, x2b, y2b = box2
-
-    return not (
-        x2a <= x1b or  # A is left of B
-        x2b <= x1a or  # B is left of A
-        y2a <= y1b or  # A is above B
-        y2b <= y1a     # B is above A
-    )
-
-
-def calculate_bbox_iou(box1, box2) -> float:
-    """Calculate Intersection over Union between two bounding boxes (xyxy format)."""
-    x1a, y1a, x2a, y2a = box1
-    x1b, y1b, x2b, y2b = box2
-
-    inter_x1 = max(x1a, x1b)
-    inter_y1 = max(y1a, y1b)
-    inter_x2 = min(x2a, x2b)
-    inter_y2 = min(y2a, y2b)
-
-    inter_w = max(0.0, inter_x2 - inter_x1)
-    inter_h = max(0.0, inter_y2 - inter_y1)
-    intersection = inter_w * inter_h
-
-    area_a = (x2a - x1a) * (y2a - y1a)
-    area_b = (x2b - x1b) * (y2b - y1b)
-    union = area_a + area_b - intersection
-
-    if union == 0:
-        return 0.0
-    return intersection / union
-
-
 def is_same_finger_bbox(box1, box2, iou_threshold: float = IOU_THL) -> bool:
     """
     Return True if two bounding boxes likely belong to the same finger.
@@ -358,53 +311,6 @@ def deduplicate_masks(masks: np.ndarray, bboxes: np.ndarray, confidences: np.nda
             merged[matched_group] = np.logical_or(merged[matched_group], masks[idx])
 
     return kept, np.array(merged)
-
-
-def select_top_non_overlapping_masks(masks: np.ndarray,bboxes: np.ndarray, confidences: np.ndarray, num_expected: int) -> Tuple[List[int], List[float]]:
-    """
-    Select top N non-overlapping masks based on confidence
-
-    Args:
-        masks: Array of shape (N, H, W)
-        confidences: Array of shape (N,)
-        track_ids: Array of shape (N,)
-        num_expected: Number of masks to select (e.g., 2 for both thumbs)
-
-    Returns:
-        (selected_indices, selected_confidences)
-    """
-    if len(masks) == 0:
-        return [], []
-
-    # Sort by confidence (descending)
-    sorted_indices = np.argsort(confidences)[::-1]
-
-    selected = []
-    selected_confidences = []
-
-    for idx in sorted_indices:
-        if len(selected) >= num_expected:
-            break
-
-        current_mask = masks[idx]
-        current_box = bboxes[idx]
-
-        # Check if this mask overlaps significantly with any already selected
-        is_overlapping = False
-        for selected_idx in selected:
-            selected_mask = masks[selected_idx]
-            selected_box = bboxes[selected_idx]
-            iou = calculate_mask_iou(current_mask, selected_mask)
-
-            if (iou > IOU_THL) or boxes_overlap(current_box, selected_box):
-                is_overlapping = True
-                break
-
-        if not is_overlapping:
-            selected.append(idx)
-            selected_confidences.append(confidences[idx])
-
-    return selected, selected_confidences
 
 
 def extract_touch_point(mask: np.ndarray) -> Optional[Tuple[int, int]]:

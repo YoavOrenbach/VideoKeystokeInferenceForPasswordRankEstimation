@@ -66,6 +66,7 @@ To obtain the weights:
 All other required assets are included:
 - `utils/hand_landmarker.task` — MediaPipe hand landmark model
 - `utils/a_prior_probs/aprior_probs_data_weakpass_4.pkl` — Pre-computed a-priori password distribution (Gboard)
+- `utils/a_prior_probs/aprior_probs_data_weakpass_4_apple.pkl` — Pre-computed a-priori distribution (iOS)
 - `utils/a_prior_probs/aprior_probs_data_weakpass_4_samsung.pkl` — Pre-computed a-priori distribution (Samsung)
 
 ---
