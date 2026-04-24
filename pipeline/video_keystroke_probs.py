@@ -502,6 +502,7 @@ def save_attack_video_prob(data_path, typed_password_len, all_video_probs):
         all_video_probs: Dict {num_touches: [per_touch_probability_dict, ...]}.
     """
     output_dir = os.path.join(data_path, VIDEO_PROBS_DIR)
+    os.makedirs(output_dir, exist_ok=True)
     password_video_probs = all_video_probs[typed_password_len]
     with open(f"{output_dir}/video_probs_data.json", "w") as f:
         json.dump(password_video_probs, f, indent=2)

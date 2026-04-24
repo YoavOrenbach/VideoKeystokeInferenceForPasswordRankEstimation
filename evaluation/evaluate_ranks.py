@@ -436,7 +436,7 @@ def plot_phone_ablation():
 
 def plot_sigma_ablation():
     videos = ["com8_Myspace0", "com9_Free2play", "com10_Junglelov3", "com11_Supording00", "com12_Apocaliptic4", "com13_MatrixGamer07", "com14_1Word1password", "com15_Romeo&Juliet101", "com16_#100Mildoller$!!"]
-    passwords = ["8", "9", "10", "11", "12", "13", "14", "15"]
+    passwords = ["8", "9", "10", "11", "12", "13", "14", "15", "16"]
     users = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15"]
     sigma_vals = ["0.25", "0.5", "0.75", "1.0"]
     conflated_ranks = [[] for _ in range(len(sigma_vals))]
